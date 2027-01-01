@@ -4,6 +4,8 @@
 They live below ``/g/{slug}/committee``.
 
 ``POST /templates/{id}/rules`` saves the section "Regeln" of a template (``ausschuss.vorlagen``).
+``POST /meetings/{id}/rules`` saves the ones of a planned meeting, ``POST
+/meetings/{id}/rules/template`` takes them over from its template (#1449, same right).
 ``GET /meetings/{id}/quorum`` is the fragment the header "beschlussfähig, 7 von 12" reloads when the
 attendance changes (read permission of the module). ``POST /meetings/{id}/chair`` takes the chair
 suggested from the offices over (``ausschuss.schreiben``). ``GET /meetings/{id}/decisions/proposal``
@@ -28,7 +30,12 @@ from tutti.modules.ausschuss.access import CommitteeTemplatesAccess, CommitteeWr
 from tutti.modules.ausschuss.appointment_routes import back_to
 from tutti.modules.ausschuss.common import CommitteeError, Person, writable_meeting
 from tutti.modules.ausschuss.meeting_routes import MeetingByPath, meeting_path
-from tutti.modules.ausschuss.meetings import MeetingValues, update_meeting
+from tutti.modules.ausschuss.meetings import (
+    MeetingValues,
+    template_rules,
+    update_meeting,
+    update_rules,
+)
 from tutti.modules.ausschuss.quorum import Rules, rules_of
 from tutti.modules.ausschuss.quorum_views import (
     CUSTOM_SHARE,
@@ -48,7 +55,10 @@ router = APIRouter(prefix="/g/{slug}/committee", tags=["committee"])
 
 
 class RulesForm(BaseModel):
-    """Fields of the dialog "Regeln" of a template, as text; the boxes are ``1`` when ticked."""
+    """Fields of the dialog "Regeln" of a template or a meeting, as text.
+
+    The boxes are ``1`` when ticked.
+    """
 
     quorum_mode: str = QuorumMode.SHARE.value
     quorum_share: str = "1/2"
@@ -87,8 +97,8 @@ def rules_from(form: RulesForm, current: Rules | None = None) -> Rules:
     """Reads the rules from the sent dialog; ``checked_rules`` checks them when they are saved.
 
     :param form: The sent form.
-    :param current: Rules the template has now; in the mode ``any`` its share stays, because the
-        form does not send one.
+    :param current: Rules the template or the meeting has now; in the mode ``any`` its share
+        stays, because the form does not send one.
     :return: The rules.
     :raises CommitteeError: for a value that cannot be read.
     """
@@ -154,6 +164,57 @@ def save_rules_route(
     db.commit()
     flash(request, _("Regeln gespeichert. Bereits angelegte Sitzungen behalten ihre Regeln."))
     return redirect_to(template_page(ctx, template))
+
+
+@router.post("/meetings/{meeting_id}/rules", response_model=None)
+def save_meeting_rules_route(
+    request: Request,
+    ctx: CommitteeTemplatesAccess,
+    db: DbSession,
+    meeting: MeetingByPath,
+    form: Annotated[RulesForm, Form()],
+) -> RedirectResponse:
+    """Saves the rules of procedure of a planned meeting (#1449); agenda and attendance stay.
+
+    :param request: Current request.
+    :param ctx: Group context with ``ausschuss.vorlagen``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :param form: The sent dialog.
+    :return: Redirect to the meeting, with a toast.
+    """
+    target = meeting_path(ctx, meeting)
+    try:
+        update_rules(db, ctx.group, meeting, rules_from(form, rules_of(meeting)))
+    except CommitteeError as error:
+        db.rollback()
+        return refuse(request, error, target)
+    db.commit()
+    flash(request, _("Regeln der Sitzung gespeichert."))
+    return redirect_to(target)
+
+
+@router.post("/meetings/{meeting_id}/rules/template", response_model=None)
+def adopt_template_rules_route(
+    request: Request, ctx: CommitteeTemplatesAccess, db: DbSession, meeting: MeetingByPath
+) -> RedirectResponse:
+    """Takes the rules the template of a planned meeting has now over into the meeting (#1449).
+
+    :param request: Current request.
+    :param ctx: Group context with ``ausschuss.vorlagen``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: Redirect to the meeting, with a toast.
+    """
+    target = meeting_path(ctx, meeting)
+    try:
+        update_rules(db, ctx.group, meeting, template_rules(db, ctx.group, meeting))
+    except CommitteeError as error:
+        db.rollback()
+        return refuse(request, error, target)
+    db.commit()
+    flash(request, _("Regeln aus der Vorlage übernommen."))
+    return redirect_to(target)
 
 
 @router.get("/meetings/{meeting_id}/quorum", response_class=HTMLResponse)

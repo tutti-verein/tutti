@@ -102,6 +102,8 @@ SETTINGS_SCHEMA = TableSchema(
         ExportColumn("chart", "Kontenrahmen", _TEXT),
         ExportColumn("locked_until", "Festgeschrieben bis", _DATE),
         ExportColumn("second_approval_from", "Zweite Freigabe ab", _DECIMAL),
+        ExportColumn("expense_sheet_note", "Hinweis auf dem Auslagen-Vordruck", _TEXT),
+        ExportColumn("expense_sheet_footer", "Fußzeile des Auslagen-Vordrucks", _TEXT),
         ExportColumn("expenses_told_on", "Kassier zuletzt erinnert am", _DATE),
         ExportColumn("last_claim_number", "Letzte Nummer einer Auslage", _INT),
         ExportColumn("integrity_checked_at", "Zuletzt geprüft am", _DATETIME),

@@ -21,6 +21,7 @@ from sqlalchemy import select, update
 from tests.accounting_helpers import PDF, Books, make_books
 from tests.api_helpers import API_SUBJECT
 from tests.bank_helpers import MEMBER_IBAN, OWN_IBAN, Move, camt
+from tests.donation_helpers import give, make_donor
 from tests.expense_helpers import SPENT, approve, hand_in
 from tests.factories import make_group, make_user
 from tests.test_buchhaltung_entries_api import BASE, Api
@@ -40,6 +41,7 @@ from tutti.models import (
     AccountingExpenseClaim,
     AccountingProposal,
     AccountingSyncDeletion,
+    DonationKind,
     EntryDirection,
     User,
 )
@@ -48,11 +50,14 @@ from tutti.modules.buchhaltung import (
     bank_imports,
     budget,
     cost_centers,
+    donations,
     entries,
     expenses,
     ledger_groups,
     years,
 )
+from tutti.modules.buchhaltung.bank_csv import CsvMapping
+from tutti.modules.buchhaltung.documents import link_document, unlink_document
 from tutti.modules.buchhaltung.ledgers import update_ledger
 from tutti.modules.buchhaltung.sync import Scope
 from tutti.sync_view import condensed
@@ -257,6 +262,108 @@ def test_references_the_database_empties_reach_the_app(keeper: Api, books: Books
     centers = [row for row in page["cost_centers"] if row["name"] == "Jugendkapelle"]
     assert [(row["group_id"], row["archived"]) for row in centers] == [(None, True)]
     assert page["deleted"] == [{"kind": "ledger_group", "id": str(group.id)}]
+
+
+def test_a_receipt_says_whether_it_waits(keeper: Api, books: Books, anna: User) -> None:  # noqa: F811
+    """It comes again when a donation, an entry or a proposal starts or stops naming it (#1461)."""
+    db, group = books.db, books.group
+    first, second = books.document("erste.pdf"), books.document("zweite.pdf")
+    db.commit()
+    found, cursor = full(keeper)
+    assert [row["waiting"] for row in found["documents"]] == [True, True]
+    changed_at = {row["id"]: row["updated_at"] for row in found["documents"]}
+
+    def told() -> dict[str, bool]:
+        """Reads the receipts of the next delta, their own time of change stays.
+
+        :return: Whether each waits, by file name.
+        """
+        nonlocal cursor
+        db.commit()
+        page = delta(keeper, cursor)
+        cursor = page["cursor"]
+        rows = page.get("documents", [])
+        assert all(row["updated_at"] == changed_at[row["id"]] for row in rows)
+        inbox = keeper("GET", "/documents?unlinked=true")["items"]
+        assert {row["filename"] for row in rows if row["waiting"]} <= {
+            row["filename"] for row in inbox
+        }
+        return {row["filename"]: row["waiting"] for row in rows}
+
+    donor = make_donor(books, anna)
+    gift = give(books, donor, "750.00", DonationKind.IN_KIND, document_id=first.id)
+    assert told() == {"erste.pdf": False}
+    values = donations.DonationValues(
+        donor.id,
+        DonationKind.IN_KIND,
+        gift.amount,
+        gift.donated_on,
+        description=gift.description,
+        condition=gift.condition,
+        origin=gift.origin,
+        valuation=gift.valuation,
+        purchase_price=gift.purchase_price,
+    )
+    donations.update_donation(db, group, gift.id, replace(values, document_id=second.id))
+    assert told() == {"erste.pdf": True, "zweite.pdf": False}
+    donations.update_donation(
+        db, group, gift.id, replace(values, document_id=second.id, purpose="Jugend")
+    )
+    assert told() == {}
+    donations.delete_donation(db, group, gift.id)
+    assert told() == {"zweite.pdf": True}
+
+    draft = books.draft("10.00", document_ids=(first.id,))
+    assert told() == {"erste.pdf": False}
+    unlink_document(db, group, draft, first)
+    assert told() == {"erste.pdf": True}
+    link_document(db, group, draft, first)
+    assert told() == {"erste.pdf": False}
+    entries.delete_draft(db, group, draft)
+    assert told() == {"erste.pdf": True}
+
+    proposal = AccountingProposal(
+        books_id=group.books_id,
+        source_kind="noten.score_set",
+        source_id=uuid.uuid4(),
+        direction=EntryDirection.OUT,
+        amount=20,
+        document_id=first.id,
+    )
+    db.add(proposal)
+    assert told() == {"erste.pdf": False}
+    # Written without having read the proposal in this session before
+    db.expire_all()
+    db.get_one(AccountingProposal, proposal.id).document_id = None
+    assert told() == {"erste.pdf": True}
+    proposal.document_id = first.id
+    assert told() == {"erste.pdf": False}
+    db.delete(proposal)
+    assert told() == {"erste.pdf": True}
+
+
+def test_a_statement_does_not_wait(keeper: Api, books: Books) -> None:  # noqa: F811
+    """The file of the bank waits only until it is read, in one step or after its columns."""
+    content = camt([Move(SPENT, "-4.90")], opening=None, iban=OWN_IBAN)
+    bank_imports.import_statement(
+        books.db, books.settings, books.group, books.bank.id, content, "auszug.xml"
+    )
+    books.db.commit()
+    found, cursor = full(keeper)
+    assert [row["waiting"] for row in found["documents"]] == [False]
+
+    content = b"Tag;Wer;Wert\n04.05.2026;Eva;5,00\n"
+    kept = bank_imports.store_file(books.db, books.settings, books.group, content, "bank.csv")
+    books.db.commit()
+    page = delta(keeper, cursor)
+    assert [(row["id"], row["waiting"]) for row in page["documents"]] == [(str(kept.id), True)]
+    mapping = CsvMapping(booked_on="Tag", amount="Wert", counterparty="Wer")
+    bank_imports.import_stored(
+        books.db, books.settings, books.group, books.bank.id, kept.id, mapping
+    )
+    books.db.commit()
+    page = delta(keeper, page["cursor"])
+    assert [(row["id"], row["waiting"]) for row in page["documents"]] == [(str(kept.id), False)]
 
 
 def test_a_member_gets_the_own_claims_only(

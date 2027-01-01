@@ -163,6 +163,31 @@ def test_update_meeting_dry_run_writes_nothing(
     assert meeting_row(db_session, data).chair_membership_id is not None
 
 
+def test_update_meeting_changes_the_rules_of_a_planned_meeting(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run shows each rule from and to; a started meeting is refused like by the API."""
+    data = september(db_session)
+    general = assembly_meeting(db_session, data)
+    casting = {"rules": {"casting_vote": True}}
+    share = {**GROUP, "meeting_id": str(general.id), "rules": {"quorum_mode": "share"}}
+    with mcp_client(app, settings, db_session, idp) as client:
+        plan = run(client, idp, "update_meeting", args(data, **casting))
+        assert meeting_row(db_session, data).casting_vote is False
+        written = run(client, idp, "update_meeting", args(data, **casting, dry_run=False))
+        assert meeting_row(db_session, data).casting_vote is True
+        planned_share = call_tool(client, token(idp), "update_meeting", share)
+        real_share = call_tool(client, token(idp), "update_meeting", {**share, "dry_run": False})
+        start_meeting(db_session, meeting_row(db_session, data))
+        db_session.commit()
+        started = call_tool(client, token(idp), "update_meeting", args(data, **casting))
+        real = call_tool(client, token(idp), "update_meeting", args(data, **casting, dry_run=False))
+    assert plan["would_change"] == {"rules": {"casting_vote": {"from": False, "to": True}}}
+    assert written["written"] is True
+    assert "422" in error_text(planned_share) and "422" in error_text(real_share)
+    assert "409" in error_text(started) and "409" in error_text(real)
+
+
 def test_cancel_reinstate_and_delete(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:

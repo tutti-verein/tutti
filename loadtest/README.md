@@ -34,12 +34,13 @@ Der Seed legt standardmäßig 300 Gruppen an, jede mit eigenem Konto und allen M
 | Stimmen (PDF, 8 je Notensatz) | 800 | 240.000 |
 | Setlists mit je 12 Stücken | 5 | 1.500 |
 | Gegenstände im Inventar aus allen Bereichen | 150 | 45.000 |
+| Ältere Einträge im Änderungsprotokoll über drei Jahre (#1458) | 3.000 | 900.000 |
 | Gruppe des Fördervereins mit eigenen Büchern (`lastfoerderverein-…`), ein Viertel der Buchungen | 1 | 300 |
 
 Mitglied 0 jeder Gruppe ist Notenwart und Besitzer des Kontos, Mitglied 1 Inventarwart. Etwa ein
 Viertel der Instrumente und Bekleidungsteile ist an Mitglieder ausgegeben. Alle Namen und Titel sind
 erfunden, die PDFs sind kleine synthetische Dateien mit dem Instrument als Text in der Kopfzeile.
-Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts`, `--items` und `--bookings` (Buchungen je Gruppe, sonst 800). Für die Suche im Ausschuss (#600) gibt es `--meetings` und `--meeting-interval-days`: `--meetings 200 --meeting-interval-days 18` sind rund 20 Sitzungen im Jahr über zehn Jahre.
+Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts`, `--items` und `--bookings` (Buchungen je Gruppe, sonst 800). `SeedSize.changes` bestimmt die älteren Einträge im Änderungsprotokoll. Für die Suche im Ausschuss (#600) gibt es `--meetings` und `--meeting-interval-days`: `--meetings 200 --meeting-interval-days 18` sind rund 20 Sitzungen im Jahr über zehn Jahre.
 
 Die Testbenutzer heißen `musiker-00000@loadtest.invalid` bis `musiker-11999@loadtest.invalid` und
 haben alle dasselbe Passwort. Der Seed weigert sich, wenn die Datenbank eine Gruppe enthält, die
@@ -49,7 +50,7 @@ weder mit `lastgruppe-` noch mit `lastfoerderverein-` beginnt.
 
 | Szenario | Benutzer in Locust | Was sie tun |
 |---|---|---|
-| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1), `CommitteeMember` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände und Wartung, „Nach Person“ mit der Seite eines Mitglieds oder eines Empfängers ohne Konto, dessen Gesamtschein und den eigenen Gesamtschein (Web und API) und gleichen das Inventar für den Scanner ab; Ausschussmitglieder öffnen die Startseite des Ausschusses, Kartei, Ehrungen und Qualifikationen und gleichen beides ab |
+| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1), `CommitteeMember` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen und das Änderungsprotokoll der Gruppe, auch gefiltert und über die API; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände und Wartung, „Nach Person“ mit der Seite eines Mitglieds oder eines Empfängers ohne Konto, dessen Gesamtschein und den eigenen Gesamtschein (Web und API) und gleichen das Inventar für den Scanner ab; Ausschussmitglieder öffnen die Startseite des Ausschusses, Kartei, Ehrungen und Qualifikationen und gleichen beides ab |
 | `login` | `LoginStorm` | meldet sich immer wieder an, etwa 60 Anmeldungen pro Minute und Benutzer (Login unter Last) |
 
 Die Zahlen in Klammern sind die Gewichte, also das Verhältnis der Benutzerarten. Für 300

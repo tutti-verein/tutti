@@ -714,6 +714,41 @@ def test_hint_names_members_without_the_right_to_read(db_session: Session, group
     }
 
 
+def test_hint_names_people_whose_seat_has_no_office(db_session: Session, group: Group) -> None:
+    """With offices a seat without one does not count for the committee, so it is named (#1453)."""
+    anna = member(db_session, group, "Anna Beispiel")
+    seat_for(db_session, group, anna, None)
+    old = seat_for(db_session, group, "Damals Dabei", None)
+    old.active_to = today() - timedelta(days=1)
+    later = seat_for(db_session, group, "Bald Dabei", None)
+    later.active_from = today() + timedelta(days=30)
+    # Without offices every seat counts
+    assert "no_office" not in codes(db_session, group)
+    assert "no_read" in codes(db_session, group)
+
+    kassier = office(db_session, group, "Kassier")
+    both = member(db_session, group, "Berta Muster")
+    seat_for(db_session, group, both, kassier)
+    seat_for(db_session, group, both, None)
+    hints = {hint.code: hint for hint in office_hints(db_session, group)}
+
+    assert hints["no_office"].people == ["Anna Beispiel", "Bald Dabei"]
+    # Who does not count for the committee is not missed as a reader either
+    assert hints["no_read"].people == ["Berta Muster"]
+
+    # An office from next month on does not help today, and a deleted one leaves its seat behind
+    new = seat_for(db_session, group, anna, kassier)
+    new.active_from = today() + timedelta(days=30)
+    schrift = office(db_session, group, "Schriftführung")
+    seat_for(db_session, group, "Clara Beispiel", schrift)
+    delete_office(db_session, schrift)
+    hints = {hint.code: hint for hint in office_hints(db_session, group)}
+    assert hints["no_office"].people == ["Anna Beispiel", "Bald Dabei", "Clara Beispiel"]
+    new.active_from = None
+    hints = {hint.code: hint for hint in office_hints(db_session, group)}
+    assert hints["no_office"].people == ["Bald Dabei", "Clara Beispiel"]
+
+
 def test_hints_api_hides_the_role_hint_from_readers(
     client: TestClient,
     db_session: Session,

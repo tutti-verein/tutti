@@ -29,6 +29,7 @@ from tutti.groups.roles import COMMITTEE_KEY, standard_role
 from tutti.models import (
     CommitteeAttendance,
     CommitteeItem,
+    CommitteeOffice,
     CommitteeSeat,
     Group,
     GroupRole,
@@ -703,3 +704,27 @@ def test_own_attendance_is_404_for_an_app_admin_without_membership(
     )
 
     assert response.status_code == 404
+
+
+def test_a_new_meeting_does_not_expect_auditors(
+    client: TestClient, db_session: Session, group: Group, maintainer: dict[str, str]
+) -> None:
+    """Over the API only people at offices of the committee are expected (#1448)."""
+    treasurer = CommitteeOffice(group_id=group.id, name="Kassier")
+    auditor = CommitteeOffice(group_id=group.id, name="Kassenprüfer", in_committee=False)
+    db_session.add_all([treasurer, auditor])
+    db_session.flush()
+    db_session.add_all(
+        [
+            CommitteeSeat(group_id=group.id, name="Kassierin", office_id=treasurer.id),
+            CommitteeSeat(group_id=group.id, name="Prüfer", office_id=auditor.id, position=1),
+        ]
+    )
+    db_session.commit()
+
+    response = client.post(
+        f"{BASE}/meetings", headers=maintainer, json={"day": "2030-05-12", "title": "Sitzung"}
+    )
+
+    assert response.status_code == 201, response.text
+    assert [entry["name"] for entry in response.json()["attendance"]] == ["Kassierin"]

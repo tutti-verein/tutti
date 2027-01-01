@@ -18,7 +18,7 @@ ends stays with its last day, so the chronicle needs no table of its own.
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
@@ -50,7 +50,7 @@ from tutti.modules.ausschuss.common import (
 )
 from tutti.modules.ausschuss.history import OFFICE_FIELDS, OFFICE_KIND
 from tutti.modules.ausschuss.loading import office_in_group
-from tutti.modules.ausschuss.seats import add_years, seats_of, seats_without_read
+from tutti.modules.ausschuss.seats import add_years, holds_on, seats_of, seats_without_read
 from tutti.shared_state import SharedState
 
 # Most people at one office, as the CHECK of the table
@@ -633,8 +633,8 @@ def elections_due(db: Session, group: Group, cutoff: date | None = None) -> Elec
 class OfficeHint:
     """A hint on the occupation of the offices; it blocks nothing.
 
-    :param code: ``many_offices``, ``chair_staffing``, ``auditor_in_committee``, ``overstaffed`` or
-        ``no_read``.
+    :param code: ``many_offices``, ``chair_staffing``, ``auditor_in_committee``, ``overstaffed``,
+        ``no_office`` or ``no_read``.
     :param message: What the hint says, in the language of the request.
     :param people: Names of the people it is about (of the offices for ``overstaffed``); empty when
         it is about nobody in particular.
@@ -654,13 +654,64 @@ def _person_key(seat: CommitteeSeat) -> str:
     return f"m:{seat.membership_id}" if seat.membership_id else f"n:{(seat.name or '').lower()}"
 
 
+def _counts(seat: CommitteeSeat, offices: Mapping[uuid.UUID, CommitteeOffice]) -> bool:
+    """Tells whether a seat makes its holder a member of the committee.
+
+    The same rule as ``quorum.seats_on_day``.
+
+    :param seat: The seat.
+    :param offices: Offices of the group by id.
+    :return: ``True`` for every seat of a group without offices, otherwise for a seat at an office
+        that belongs to the committee.
+    """
+    if not offices:
+        return True
+    return seat.office_id is not None and offices[seat.office_id].in_committee
+
+
+def _without_office(
+    db: Session, group: Group, offices: Mapping[uuid.UUID, CommitteeOffice]
+) -> list[str]:
+    """Names the people who are not in the committee because their seat has no office.
+
+    Seats that start later count, so the office can be entered in time. Whoever holds an office of
+    the committee at the same time is left out: they count anyway.
+
+    :param db: Database session.
+    :param group: Group of the committee.
+    :param offices: Offices of the group by id.
+    :return: Their names, sorted; empty for a group without offices.
+    """
+    if not offices:
+        return []
+    seats = seats_of(db, group, current_only=True)
+    counting = [seat for seat in seats if _counts(seat, offices)]
+    found = []
+    for seat in seats:
+        if seat.office_id is not None:
+            continue
+        # Today, for a seat that starts later its first day
+        day = max(today(), seat.active_from or today())
+        person = _person_key(seat)
+        if not any(_person_key(other) == person and holds_on(other, day) for other in counting):
+            found.append(seat)
+    names = membership_names(db, (seat.membership_id for seat in found))
+    labels = {
+        names.get(seat.membership_id, "") if seat.membership_id else (seat.name or "")
+        for seat in found
+    }
+    return sorted(label for label in labels if label)
+
+
 def office_hints(
     db: Session, group: Group, shared: SharedState | None = None, *, with_roles: bool = True
 ) -> list[OfficeHint]:
     """Lists the hints on the occupation of the offices.
 
-    The three rules of the settings can be switched off per group. Two more are always on: offices
-    with more current seats than places (``overstaffed``), and people in an office of the
+    The three rules of the settings can be switched off per group. Three more are always on:
+    offices with more current seats than places (``overstaffed``), people whose seat has no office
+    although the group keeps offices (``no_office``), as after an office was deleted: they do not
+    count as members of the committee (``quorum.seats_on_day``, #1453), and members of the
     committee without a role that lets them read the minutes (``no_read``): offices grant no
     rights, so somebody has to say that the roles do not fit.
 
@@ -741,10 +792,22 @@ def office_hints(
                 sorted(over),
             )
         )
+    outside = _without_office(db, group, offices)
+    if outside:
+        hints.append(
+            OfficeHint(
+                "no_office",
+                _(
+                    "Diese Personen haben einen Platz ohne Amt. Sie zählen nicht zum Ausschuss, "
+                    "also weder für die Teilnahmeliste noch für die Beschlussfähigkeit."
+                ),
+                outside,
+            )
+        )
     lacking = [
         seat
         for seat in (seats_without_read(db, group, shared) if with_roles else [])
-        if seat.office_id is None or offices[seat.office_id].in_committee
+        if _counts(seat, offices)
     ]
     if lacking:
         lacking_names = membership_names(db, (seat.membership_id for seat in lacking))

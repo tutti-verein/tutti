@@ -275,6 +275,7 @@ def test_item_links_decisions_and_tasks_name_their_parents(
 
 # Column of a table, the table it points at (the ids are all in ``id`` of that table)
 REFERENCES = [
+    ("committee_letter_recipients", "letter_id", "committee_letters"),
     ("committee_seats", "office_id", "committee_offices"),
     ("committee_template_sections", "template_id", "committee_templates"),
     ("committee_template_sections", "rubric_id", "committee_rubrics"),
@@ -364,8 +365,16 @@ def test_documents_are_files_in_the_account_archive(
     stored = [d for d in documents.rows if d["file"]]
     links = [d for d in documents.rows if d["url"]]
     assert stored and links and all(not d["file"] for d in links)
-    assert len(result.files) == len(stored)
-    assert all(f.table == "committee_documents" and f.column == "file" for f in result.files)
+    sent = [
+        row
+        for table in result.tables
+        if table.name == "committee_letters"
+        for row in table.rows
+        if row["file"]
+    ]
+    assert len(result.files) == len(stored) + len(sent) and sent
+    assert {f.table for f in result.files} == {"committee_documents", "committee_letters"}
+    assert all(f.column == "file" for f in result.files)
     assert len({f.path for f in result.files}) == len(result.files)
 
     archive = exported_archive(db_session, settings, account)
@@ -439,12 +448,15 @@ def test_every_file_is_in_the_archive_once_under_the_path_of_its_cell(
         entries = [n for n in zf.namelist() if n.startswith(f"files/{folder}/ausschuss/")]
         assert len(entries) == len(set(entries)) == len(result.files) > 0
         assert set(entries) == {f"files/{folder}/{f.path}" for f in result.files}
-        raw = zf.read(f"tables/{folder}/ausschuss/committee_documents.csv").decode("utf-8-sig")
-        rows = list(csv.DictReader(io.StringIO(raw), delimiter=";"))
-        cells = {r[next(k for k in r if "Datei" in k and "Archiv" in k)] for r in rows} - {""}
+        cells = set()
+        for name in ("committee_documents", "committee_letters"):
+            raw = zf.read(f"tables/{folder}/ausschuss/{name}.csv").decode("utf-8-sig")
+            rows = list(csv.DictReader(io.StringIO(raw), delimiter=";"))
+            cells |= {r[next(k for k in r if "Datei" in k and "Archiv" in k)] for r in rows}
+        cells -= {""}
         data = json.loads(zf.read("export.json"))
-    documents = data["groups"][0]["modules"]["ausschuss"]["documents"]
-    paths = {d["path"] for d in documents if d["path"]}
+    part = data["groups"][0]["modules"]["ausschuss"]
+    paths = {each["path"] for each in (*part["documents"], *part["letters"]) if each.get("path")}
     assert paths == cells == set(entries)
 
 

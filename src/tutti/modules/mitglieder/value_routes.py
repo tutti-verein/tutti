@@ -20,10 +20,11 @@ from sqlalchemy import select
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
-from tutti.i18n import N_, _
+from tutti.i18n import _
 from tutti.models import Group, GroupRole, RegisterValue, StatusMeaning, ValueKind
 from tutti.modules.mitglieder import values as service
 from tutti.modules.mitglieder.access import RegisterSetupAccess, account_scope, can_link_role
+from tutti.modules.mitglieder.labels import MEANINGS
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/register/values", tags=["register"])
@@ -36,17 +37,6 @@ KINDS = (
     ValueKind.QUALIFICATION,
     ValueKind.RELATION,
 )
-# What a status can mean, in the words of the page (#1066)
-MEANINGS = {
-    StatusMeaning.ACTIVE: N_("Aktives Mitglied"),
-    StatusMeaning.SUPPORTING: N_("Förderndes oder passives Mitglied"),
-    StatusMeaning.HONORARY: N_("Ehrenmitglied"),
-    StatusMeaning.EXTERNAL: N_("Kein Mitglied: nur als Angehörige(r) in der Kartei"),
-    StatusMeaning.HELPER: N_("Kein Mitglied: hilft aus"),
-    StatusMeaning.GUEST: N_("Kein Mitglied: Gast"),
-    StatusMeaning.LEFT: N_("Ausgetreten"),
-    StatusMeaning.DECEASED: N_("Verstorben"),
-}
 
 # Option of the select for a membership without a rule of its own
 NO_MEANING = "none"
@@ -229,6 +219,7 @@ def create_value_route(
     reverse_name: Annotated[str, Form()] = "",
     guardian: Annotated[str, Form()] = "",
     meaning: Annotated[str, Form()] = "",
+    other_club: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     """Adds a value at the end of a list.
 
@@ -243,6 +234,7 @@ def create_value_route(
     :param reverse_name: Name from the other side of a relation kind, empty for the same name.
     :param guardian: ``1`` when person A of a relation kind is guardian of B.
     :param meaning: What a status means, ``none`` for no rule of its own; empty goes by the name.
+    :param other_club: ``1`` when a status stands for the time in another club.
     :return: Redirect to the list, with a toast.
     :raises HTTPException: 404 for a list this page does not maintain.
     """
@@ -261,6 +253,7 @@ def create_value_route(
             association_name=association_name,
             reverse_name=reverse_name,
             guardian=guardian == "1",
+            other_club=other_club == "1",
             by_name=not meant,
             **meant,
             **links,
@@ -286,6 +279,7 @@ def update_value_route(
     reverse_name: Annotated[str, Form()] = "",
     guardian: Annotated[str, Form()] = "",
     meaning: Annotated[str, Form()] = "",
+    other_club: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     """Renames a value and sets its group or role or, for a relation kind, its second name.
 
@@ -300,6 +294,7 @@ def update_value_route(
     :param reverse_name: Name from the other side of a relation kind, empty for the same name.
     :param guardian: ``1`` when person A of a relation kind is guardian of B.
     :param meaning: What a status means, ``none`` for no rule of its own; empty changes nothing.
+    :param other_club: ``1`` when a status stands for the time in another club.
     :return: Redirect to the list, with a toast.
     """
     target = list_path(ctx, value.kind)
@@ -310,7 +305,7 @@ def update_value_route(
         if value.kind == ValueKind.FUNCTION:
             changes.update(association_name=association_name)
         if value.kind == ValueKind.STATUS:
-            changes.update(chosen_meaning(meaning))
+            changes.update(chosen_meaning(meaning), other_club=other_club == "1")
         service.update_value(db, value, changes, ctx)
     except service.RegisterValueError as error:
         db.rollback()

@@ -291,8 +291,8 @@ def register_committee_setup_tools(server: MCPServer, call: CallApi, require: Re
     @server.tool(annotations=READ)
     async def get_committee_office_hints(ctx: Context, group: GroupArg = None) -> dict[str, Any]:
         """List the hints on the occupation of the offices (too many offices for one person,
-        chair staffing, auditor in the committee, overstaffed, missing roles). They block nothing;
-        an empty list means all is in order."""
+        chair staffing, auditor in the committee, overstaffed, seats without an office, missing
+        roles). They block nothing; an empty list means all is in order."""
         return listed("hints", await get(ctx, group, "/offices/hints"))
 
     @server.tool(annotations=READ)

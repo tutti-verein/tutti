@@ -14,6 +14,7 @@
 {% from "ausschuss/_project_links.html" import item_projects, decision_projects, project_modal with context %}
 {% from "ausschuss/_topics.html" import suggestions as topic_suggestions with context %}
 {% from "ausschuss/_quorum.html" import quorum_box with context %}
+{% from "ausschuss/_rules.html" import rules_modal with context %}
 {% from "ausschuss/_assembly.html" import assembly_badges, heads_section, heads_modal, elections_block, elections_modal with context %}
 {% block scripts %}{% if assembly %}<script src="{{ url_for('static', path='js/committee-assembly.js') }}" defer></script>{% endif %}{% if docs.can_add or docs.can_send %}<script src="{{ url_for('static', path='js/committee-documents.js') }}" defer></script>{% endif %}{% if work.can_add %}<script src="{{ url_for('static', path='js/committee-work.js') }}" defer></script>{% endif %}{% if ctx.can("ausschuss.schreiben") and meeting.status.value == "planned" %}<script src="{{ url_for('static', path='js/committee-topics.js') }}" defer></script>{% endif %}{% if plinks.shown %}<script src="{{ url_for('static', path='js/committee-projects.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
@@ -236,6 +237,9 @@
   {% if page.can_templates and not meeting.imported %}
   <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#save-template-modal"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Als Vorlage speichern") }}</button>
   {% endif %}
+  {% if rules %}
+  <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#rules-modal"><i class="bi bi-sliders" aria-hidden="true"></i> {{ _("Regeln") }}</button>
+  {% endif %}
   {% if can_write and meeting.status.value == "cancelled" %}
   <form method="post" action="{{ base }}/reinstate">
     {% include "_csrf.html" %}
@@ -452,6 +456,25 @@
     </form>
   </div>
 </div>
+{% endif %}
+
+{% if rules %}
+{# Change the rules of this meeting (#1449). Taking them over from the template is a form of its own, so the Enter key
+   in a field of the dialog saves what was typed. #}
+{% if rules.differs %}
+<form method="post" action="{{ base }}/rules/template" id="template-rules-form">{% include "_csrf.html" %}</form>
+{% endif %}
+{% call rules_modal(meeting, base ~ "/rules", share_choices, rules.share_choice) %}
+<p class="form-text mt-0">{{ _("Gilt nur für diese Sitzung und nur, solange sie geplant ist. Tagesordnung und Teilnahme bleiben.") }}</p>
+{% if rules.differs %}
+<div class="mb-3">
+  <p class="mb-2">{{ _("Die Vorlage „%(name)s“ hat inzwischen andere Regeln.", name=rules.template_name) }}</p>
+  <button type="submit" form="template-rules-form" class="btn btn-outline-secondary"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Regeln aus der Vorlage übernehmen") }}</button>
+</div>
+{% elif rules.template_name %}
+<p class="form-text mt-0">{{ _("Die Regeln stimmen mit der Vorlage „%(name)s“ überein.", name=rules.template_name) }}</p>
+{% endif %}
+{% endcall %}
 {% endif %}
 
 {% if page.can_templates and not meeting.imported %}

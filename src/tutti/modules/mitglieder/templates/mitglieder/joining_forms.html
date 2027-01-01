@@ -1,0 +1,59 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Texts of the declaration of joining on paper in the administration (joining_form_routes.py, #1429). Receives
+   ``forms`` (joining_form.JoiningForm of each legal entity, a refused one with what was entered), ``texts``
+   (joining_form.TEXTS: the fields), ``placeholders``, ``refused`` (the form ``errors`` belongs to, or none) and
+   ``base``. One plain form per legal entity; the PDF opens in a new tab and shows what is saved. #}
+{% extends "admin/group_base.html" %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block admin_title %}{{ _("Beitrittserklärung") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Beitrittserklärung") }}</h1>
+    <p>{{ _("Das Formular zum Ausdrucken für neue Mitglieder, mit SEPA-Lastschriftmandat auf der zweiten Seite. Logo, Schrift und Farbe kommen aus dem Druckdesign der Gruppe.") }}</p>
+  </div>
+</div>
+{% for form in forms %}
+{% set prefix = "form-" ~ form.entity.id %}
+{% set wrong = errors if refused and refused.entity == form.entity else {} %}
+<section class="nw-section" id="{{ prefix }}" aria-labelledby="{{ prefix }}-heading">
+  <div class="nw-section-head">
+    <h2 id="{{ prefix }}-heading">{{ form.entity.name }}</h2>
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/{{ form.entity.id }}/form.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF ansehen") }}</a>
+    </div>
+  </div>
+  {{ refusals(wrong) }}
+  <form method="post" action="{{ base }}/{{ form.entity.id }}#{{ prefix }}" class="nw-card" aria-labelledby="{{ prefix }}-heading" data-nw-no-retry>
+    {% include "_csrf.html" %}
+    {% for text in texts %}
+    {% set id = prefix ~ "-" ~ text.key %}
+    {% if text.key == "fee" %}
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" id="{{ prefix }}-mandate" name="mandate" value="1"{% if form.mandate %} checked{% endif %}>
+      <label class="form-check-label" for="{{ prefix }}-mandate">{{ _("Zweite Seite mit SEPA-Lastschriftmandat") }}</label>
+    </div>
+    {% endif %}
+    <div class="mb-3">
+      <label class="form-label" for="{{ id }}">{{ text.label }}</label>
+      {% if text.rows == 1 %}
+      <input {{ field_attrs(wrong, text.key, help=id ~ "-help" if text.help else "") }} id="{{ id }}" name="{{ text.key }}" type="{{ 'url' if text.key == 'link' else 'text' }}" maxlength="{{ text.limit }}" autocomplete="off" value="{{ form.texts[text.key] }}">
+      {% else %}
+      <textarea {{ field_attrs(wrong, text.key, help=id ~ "-help" if text.help else "") }} id="{{ id }}" name="{{ text.key }}" rows="{{ text.rows }}" maxlength="{{ text.limit }}">{{ form.texts[text.key] }}</textarea>
+      {% endif %}
+      {{ field_error(wrong, text.key) }}
+      {% if text.help %}<div class="form-text" id="{{ id }}-help">{{ text.help }}</div>{% endif %}
+    </div>
+    {% endfor %}
+    <p class="form-text">{{ _("Ein leerer Text lässt den Abschnitt weg.") }} {{ _("Platzhalter:") }} {% for name, label in placeholders.items() %}<code>{{ '{' ~ name ~ '}' }}</code> {{ label }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+    <div class="nw-actions"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  </form>
+  {% if form.own %}
+  <form method="post" action="{{ base }}/{{ form.entity.id }}/reset" class="mt-2" data-confirm="{{ _("Die Standardtexte „%(name)s“ wiederherstellen? Eigene Texte gehen verloren.", name=form.entity.name) }}">
+    {% include "_csrf.html" %}
+    <button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Standardtexte wiederherstellen") }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

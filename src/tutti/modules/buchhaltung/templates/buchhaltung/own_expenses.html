@@ -11,7 +11,10 @@
     <h1>{{ _("Meine Auslagen") }}</h1>
     <p>{{ _("Du hast etwas für den Verein bezahlt? Reiche den Beleg ein und bekomme das Geld zurück.") }}</p>
   </div>
-  <div class="nw-actions"><a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Auslage einreichen") }}</a></div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/accounting/expense-sheet.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Vordruck") }}</a>
+    <a class="btn btn-primary" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Auslage einreichen") }}</a>
+  </div>
 </div>
 {% if drafts %}
 <section class="nw-section" aria-labelledby="drafts-heading">

@@ -20,6 +20,7 @@ from tutti.change_seq import loans_of_members, lock_groups, lock_groups_needed
 from tutti.db import read_again
 from tutti.display_text import shown
 from tutti.groups.account_lock import stay_in_account
+from tutti.history.actor import origin_of
 from tutti.i18n import N_, _
 from tutti.input_limits import check_count
 from tutti.models import (
@@ -246,6 +247,7 @@ def _log(
             action=action,
             subject=subject,
             detail_data=detail_data,
+            origin=origin_of(db),
         )
     )
 

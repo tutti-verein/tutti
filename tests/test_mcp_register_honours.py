@@ -130,6 +130,29 @@ def test_a_rule_for_supporting_members_is_set_through_the_tools(
         assert changed["honour"]["min_active_years"] == 0
 
 
+def test_several_functions_are_set_through_the_tools(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A rule counts two functions together, and one of them later (#1454)."""
+    keeper_setup(db_session)
+    rows = db_session.scalars(
+        select(RegisterValue).where(
+            RegisterValue.account_id == db_session.scalars(select(Group.account_id)).first(),
+            RegisterValue.kind == ValueKind.FUNCTION,
+        )
+    )
+    first, second = sorted(rows, key=lambda each: each.name.casefold())[:2]
+    ids = [str(first.id), str(second.id)]
+    data = {"name": "Nadel", "basis": "function_years", "years": 10, "office_value_ids": ids}
+    with mcp_client(app, settings, db_session, idp) as client:
+        made = run(client, idp, "create_register_honour", {**GROUP, "data": data, "dry_run": False})
+        assert [each["id"] for each in made["honour"]["offices"]] == ids
+        assert made["honour"]["function_value_id"] is None
+        changes = {"honour": "Nadel", "data": {"office_value_ids": ids[:1]}, "dry_run": False}
+        changed = run(client, idp, "update_register_honour", {**GROUP, **changes})
+        assert changed["honour"]["function_value_id"] == ids[0]
+
+
 def test_the_dry_run_of_the_defaults_names_what_writing_creates(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
@@ -282,3 +305,19 @@ def test_the_topic_tool_lists_first_and_needs_the_committee_right(
         topic = db_session.scalars(select(CommitteeTopic)).one()
         assert topic.title == "Ehrungen 2019" and not topic.confidential
         assert "Anna Treu" in topic.description and "01.01.2000" not in topic.description
+
+
+def test_the_rules_for_all_honours_are_read_and_changed(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Both are off at first; the dry run changes nothing, and what is left out stays."""
+    keeper_setup(db_session)
+    tool = "update_register_honour_settings"
+    off = {"active_covers_supporting": False, "honorary_ends_club_honours": False}
+    with mcp_client(app, settings, db_session, idp) as client:
+        change = {**GROUP, "data": {"honorary_ends_club_honours": True}}
+        plan = run(client, idp, tool, change)
+        assert (plan["settings"], plan["would_change"]) == (off, change["data"])
+        assert run(client, idp, "get_register_honour_settings", GROUP) == off
+        done = run(client, idp, tool, {**change, "dry_run": False})
+        assert done["settings"] == off | change["data"]

@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the forms on paper: declaration of joining and sheet for expenses (#1429).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Auslagenersatz"
+msgstr "Expense reimbursement"
+
+msgid "Beleg nur in dieses Feld kleben, dann bleibt beim Scannen alles lesbar."
+msgstr "Glue the receipt into this field only, then everything stays readable when you scan it."
+
+msgid "Größere Belege auf die Rückseite kleben oder als eigenes Blatt beilegen."
+msgstr "Glue larger receipts to the back or add them as a sheet of their own."
+
+msgid "Vorname und Name"
+msgstr "First and last name"
+
+msgid "Mit Karte oder Geld des Vereins bezahlt, nichts zu erstatten"
+msgstr "Paid with a card or money of the club, nothing to reimburse"
+
+msgid "Bitte mit dem Beleg bei der Kasse abgeben."
+msgstr "Please hand it to the treasurer together with the receipt."
+
+msgid "Vordruck"
+msgstr "Paper form"
+
+msgid "Auslagen auf Papier"
+msgstr "Expenses on paper"
+
+msgid "PDF ansehen"
+msgstr "View PDF"
+
+msgid "Ein Vordruck für alle, die ihre Auslagen nicht in Tutti einreichen. Die Kasse trägt den ausgefüllten Zettel unter „Auslagen“ ein."
+msgstr "A form for everybody who does not hand in expenses in Tutti. The treasurer enters the completed sheet under \"Expenses\"."
+
+msgid "Hinweis unter der Unterschrift"
+msgstr "Note below the signature"
+
+msgid "Leer: „Bitte mit dem Beleg bei der Kasse abgeben.“"
+msgstr "Empty: \"Please hand it to the treasurer together with the receipt.\""
+
+msgid "Fußzeile"
+msgstr "Footer"
+
+msgid "Etwa Anschrift, Kontakt und Bankverbindung. Eine Leerzeile beginnt die nächste Spalte, höchstens drei Spalten mit je sechs Zeilen."
+msgstr "For example address, contact and bank account. A blank line starts the next column, at most three columns with six lines each."
+
+msgid "Beitrittserklärung"
+msgstr "Membership application"
+
+msgid "Auf der zweiten Seite. Mit dem Platzhalter stehen dort eure Beitragsarten."
+msgstr "On the second page. The placeholder puts your fee kinds there."
+
+msgid "Hinweis unter dem Lastschriftmandat"
+msgstr "Note below the direct debit mandate"
+
+msgid "Die Mandatsreferenz wird vor dem ersten Einzug mitgeteilt.\nBitte beide Seiten ausgefüllt beim Vorstand abgeben."
+msgstr "You will be told the mandate reference before the first collection.\nPlease hand both completed pages to the board."
+
+msgid "Straße, Postleitzahl und Ort, für den Zahlungsempfänger auf der zweiten Seite. Fehlt sie, steht dort eine Linie zum Eintragen."
+msgstr "Street, postcode and city, for the payee on the second page. Without it there is a line to fill in."
+
+msgid "Steht auf jeder Seite, etwa Anschrift, Kontakt und Bankverbindung. Eine Leerzeile beginnt die nächste Spalte, höchstens drei Spalten mit je sechs Zeilen."
+msgstr "On every page, for example address, contact and bank account. A blank line starts the next column, at most three columns with six lines each."
+
+msgid "Zum Beispiel „Januar 2027“, damit man alte Formulare erkennt."
+msgstr "For example \"January 2027\", so that old forms can be told apart."
+
+msgid "Name des Vereins oder Fördervereins"
+msgstr "Name of the club or friends' association"
+
+msgid "Beiträge aus den Beitragsarten, mit Betrag und Rhythmus"
+msgstr "Fees from the fee kinds, with amount and rhythm"
+
+msgid "Einleitung"
+msgstr "Introduction"
+
+msgid "Hiermit erkläre ich meinen Beitritt zu: {verein}"
+msgstr "I hereby apply to join: {verein}"
+
+msgid "Oben auf der ersten Seite, über den Feldern zum Ausfüllen."
+msgstr "At the top of the first page, above the fields to fill in."
+
+msgid "Änderungen von Anschrift, Telefon, E-Mail oder Bankverbindung bitte mitteilen."
+msgstr "Please tell us when your address, phone number, email or bank account changes."
+
+msgid "Die Angaben auf diesem Formular werden gespeichert und verarbeitet, um die Mitgliedschaft zu verwalten und den Beitrag einzuziehen (Art. 6 Abs. 1 Buchst. b DSGVO). Weitergegeben werden sie nur, soweit das dafür nötig ist, etwa an die Bank oder einen Dachverband. Auskunft, Berichtigung und Löschung lassen sich jederzeit beim Vorstand verlangen."
+msgstr "The details on this form are stored and processed to manage the membership and to collect the fee (Art. 6(1)(b) GDPR). They are only passed on as far as this requires it, for example to the bank or an umbrella organisation. You can ask the board for access, correction and erasure at any time."
+
+msgid "Eine Vorlage. Gleiche sie mit eurer Satzung und Datenschutzordnung ab."
+msgstr "A template. Check it against your bylaws and privacy policy."
+
+msgid "Link zu Satzung oder Datenschutzordnung"
+msgstr "Link to the bylaws or privacy policy"
+
+msgid "Steht neben dem Datenschutztext als QR-Code. Leer: kein QR-Code."
+msgstr "Shown as a QR code beside the privacy text. Empty: no QR code."
+
+msgid "Unterschrift (bei Minderjährigen: Erziehungsberechtigte)"
+msgstr "Signature (for minors: legal guardian)"
+
+msgid "SEPA-Lastschriftmandat (wiederkehrende Zahlungen)"
+msgstr "SEPA direct debit mandate (recurrent payments)"
+
+msgid "Zahlungsempfänger"
+msgstr "Payee"
+
+msgid "Gläubiger-Identifikationsnummer: {number}"
+msgstr "Creditor identifier: {number}"
+
+msgid "wird gesondert mitgeteilt"
+msgstr "will be sent separately"
+
+msgid "Ich ermächtige den Zahlungsempfänger {name}, Zahlungen von meinem Konto mittels Lastschrift einzuziehen. Zugleich weise ich mein Kreditinstitut an, die vom Zahlungsempfänger {name} auf mein Konto gezogenen Lastschriften einzulösen."
+msgstr "By signing this mandate form, I authorise the payee {name} to send instructions to my bank to debit my account and my bank to debit my account in accordance with the instructions from {name}."
+
+msgid "Hinweis: Ich kann innerhalb von acht Wochen, beginnend mit dem Belastungsdatum, die Erstattung des belasteten Betrages verlangen. Es gelten dabei die mit meinem Kreditinstitut vereinbarten Bedingungen."
+msgstr "Note: I am entitled to a refund from my bank under the terms and conditions of my agreement with my bank. A refund must be claimed within eight weeks starting from the date on which my account was debited."
+
+msgid "Mitglied, falls abweichend"
+msgstr "Member, if different"
+
+msgid "Kreditinstitut"
+msgstr "Bank"
+
+msgid "Unterschrift Kontoinhaber"
+msgstr "Signature of the account holder"
+
+msgid "Frau"
+msgstr "Ms"
+
+msgid "Herr"
+msgstr "Mr"
+
+msgid "keine Angabe"
+msgstr "prefer not to say"
+
+msgid "PLZ und Ort"
+msgstr "Postcode and city"
+
+msgid "Das Formular zum Ausdrucken für neue Mitglieder, mit SEPA-Lastschriftmandat auf der zweiten Seite. Logo, Schrift und Farbe kommen aus dem Druckdesign der Gruppe."
+msgstr "The form to print for new members, with the SEPA direct debit mandate on the second page. Logo, font and colour come from the print design of the group."
+
+msgid "Zweite Seite mit SEPA-Lastschriftmandat"
+msgstr "Second page with SEPA direct debit mandate"
+
+msgid "Platzhalter:"
+msgstr "Placeholders:"
+
+msgid "Formulare zum Ausdrucken"
+msgstr "Forms to print"
+
+msgid "Stand: {day}"
+msgstr "As of: {day}"
+
+msgid "bitte wenden"
+msgstr "please turn over"

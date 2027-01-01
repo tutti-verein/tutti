@@ -1,0 +1,115 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Change log of the group (#1458; admin/change_log_routes.py): the changes of all modules, newest first. Receives
+   ``entries`` (ShownEntry, details already rendered), ``total``, ``page``, ``pages``, ``wanted`` (history.log.LogFilter),
+   ``more`` (whether one of the folded filters is set), ``choices`` (LogChoices), ``query`` (encoded filters),
+   ``max_rows`` (most entries of the CSV file) and ``separate_logs`` (links to the logs that are kept apart). #}
+{% extends "admin/group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
+{% block admin_title %}{{ _("Änderungsprotokoll") }}{% endblock %}
+{% set base = "/g/" ~ ctx.group.slug %}
+{% macro choose(name, label, options) %}
+<label class="form-label" for="log-{{ name }}">{{ label }}</label>
+<select class="form-select" id="log-{{ name }}" name="{{ name }}">
+  <option value="">{{ _("Alle") }}</option>
+  {% for value, text in options.items() %}<option value="{{ value }}"{% if value == wanted[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Änderungsprotokoll") }}</h1>
+    <p>{{ _("Wer hat wann was geändert? Alle Module in einer Liste, das Neueste zuerst.") }}</p>
+  </div>
+  {% if entries %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/admin/change-log.csv{{ "?" ~ query if query }}" download><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV exportieren") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+<form class="nw-filters mb-3" method="get" action="{{ base }}/admin/change-log" role="search" aria-label="{{ _("Filter") }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="log-starts_on">{{ _("Von") }}</label>
+      <input class="form-control" type="date" id="log-starts_on" name="starts_on" value="{{ wanted.starts_on or "" }}">
+    </div>
+    <div class="col-6 col-md-3">
+      <label class="form-label" for="log-ends_on">{{ _("Bis") }}</label>
+      <input class="form-control" type="date" id="log-ends_on" name="ends_on" value="{{ wanted.ends_on or "" }}">
+    </div>
+    <div class="col-12 col-md-3">{{ choose("person", _("Person"), choices.people) }}</div>
+    <div class="col-12 col-md-3">{{ choose("module", _("Modul"), choices.modules) }}</div>
+  </div>
+  <details class="nw-more-filters"{% if more %} open{% endif %}>
+    <summary>{{ _("Weitere Filter") }}</summary>
+    <div class="row g-2 align-items-end mt-0">
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="log-kind">{{ _("Art des Objekts") }}</label>
+        <select class="form-select" id="log-kind" name="kind">
+          <option value="">{{ _("Alle") }}</option>
+          {% for module, kinds in choices.kinds.items() %}
+          <optgroup label="{{ choices.modules[module] }}">
+            {% for value, text in kinds.items() %}<option value="{{ value }}"{% if value == wanted.kind %} selected{% endif %}>{{ text }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-4">{{ choose("event", _("Ereignis"), choices.events) }}</div>
+      <div class="col-6 col-md-4">{{ choose("origin", _("Herkunft"), choices.origins) }}</div>
+    </div>
+  </details>
+  <div class="nw-list-filter-buttons">
+    <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+      <i class="bi bi-funnel" aria-hidden="true"></i>
+      <span data-list-filter-clean>{{ _("Filtern") }}</span>
+      <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+    </button>
+    {% if query %}<a class="btn btn-outline-secondary" href="{{ base }}/admin/change-log"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+  </div>
+</form>
+
+{% if entries %}
+<p class="nw-count" aria-live="polite">{{ ngettext("%(num)s Änderung", "%(num)s Änderungen", total) }}</p>
+{% if total > max_rows %}<p class="nw-muted">{{ _("Der CSV-Export enthält die neuesten %(count)s Änderungen. Grenze den Zeitraum ein, um ältere zu bekommen.", count=max_rows) }}</p>{% endif %}
+<ul class="nw-list">
+  {% for row in entries %}
+  {% set entry = row.entry %}
+  <li class="nw-note">
+    <div class="nw-note-head nw-log-head">
+      <strong>{% if entry.target.path %}<a href="{{ base }}{{ entry.target.path }}">{{ entry.target.name or row.kind_label }}</a>{% else %}{{ entry.target.name or row.kind_label }}{% endif %}{% if not entry.exists %} <span class="nw-badge">{{ _("nicht mehr vorhanden") }}</span>{% endif %}</strong>
+      <small>{{ row.view.occurred_at|datetime_de }}</small>
+    </div>
+    <small class="nw-muted d-block">{{ row.module_label }} · {{ row.kind_label }}</small>
+    <div class="nw-log-event"><strong>{{ entry.kind.event_label(row.view.event) }}</strong> <span class="nw-muted">{{ _("durch %(name)s", name=row.actor) if row.actor else row.nobody }}{% if row.origin %} · {{ row.origin }}{% endif %}</span></div>
+    {{ row.view.details }}
+    {% if row.view.note %}<p class="nw-muted">{{ row.view.note }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if pages > 1 %}
+{% set filters = "&" ~ query if query else "" %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if page > 1 %}<a class="btn btn-outline-secondary" href="?page={{ page - 1 }}{{ filters }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Neuer") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
+  {% if page < pages %}<a class="btn btn-outline-secondary" href="?page={{ page + 1 }}{{ filters }}">{{ _("Älter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-clock-history" aria-hidden="true"></i>
+  <strong>{{ _("Keine Änderungen gefunden.") if query else _("Noch keine Änderungen.") }}</strong>
+  <p>{% if query %}{{ _("Probiere einen anderen Zeitraum oder nimm einen Filter heraus.") }}{% else %}{{ _("Sobald in einem Modul etwas geändert wird, steht es hier.") }}{% endif %}</p>
+</div>
+{% endif %}
+
+<details class="nw-more-filters mt-3">
+  <summary>{{ _("Was hier steht und was nicht") }}</summary>
+  <ul class="nw-muted">
+    <li>{{ _("Du siehst nur Änderungen an Objekten, deren Verlauf du auch sonst ansehen darfst.") }}</li>
+    <li>{{ _("Mitgliederkartei und Buchhaltung gehören dem ganzen Verein. Hier stehen die Änderungen, die in dieser Gruppe gemacht wurden, im Verlauf des Objekts alle.") }}</li>
+    <li>{{ _("Ohne Person stehen automatische Änderungen und solche durch andere Gruppen oder über einen öffentlichen Link.") }}</li>
+    <li>{{ _("Die Herkunft (Web, App oder Assistent) steht nur an neueren Einträgen.") }}</li>
+    {% if separate_logs %}<li>{{ _("Eigene Protokolle:") }} {% for link in separate_logs %}<a href="{{ link.url }}">{{ link.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endif %}
+  </ul>
+</details>
+{% endblock %}

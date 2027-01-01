@@ -351,18 +351,19 @@ Once per group, before the first meeting is created (#593). All routes need `aus
 
 1. **Rubrics:** `POST …/committee/rubrics/defaults` creates the usual rubrics (board, music, youth, …) and adds only what is missing. Own ones come with `POST …/committee/rubrics` and `name`, `PUT …/committee/rubrics/order` sorts them. A rubric in use can only be archived.
 2. **Template:** `POST …/committee/templates` with `name`, `title`, `location`, times and `sections` (per rubric the building blocks and a text preset). The first template is the default, `is_default` sets another one. `POST …/templates/{committee_template_id}/copy` copies it.
-3. **Line-up:** `POST …/committee/seats` per person with `membership_id` (or a free `name`), `function` and `short_name`. New meetings take their attendee list from it. The line-up grants no rights: whoever should read the minutes needs a role with `ausschuss.lesen`. `PATCH …/seats/{seat_id}` with `ends_on` lets somebody step down.
+3. **Line-up:** `POST …/committee/seats` per person with `membership_id` (or a free `name`), `function` and `short_name`. New meetings take their attendee list from it, without people who only hold an office outside the committee (auditing) and, once the group has offices, without seats that have no office. The line-up grants no rights: whoever should read the minutes needs a role with `ausschuss.lesen`. `PATCH …/seats/{seat_id}` with `ends_on` lets somebody step down.
 
 ## Planning a meeting
 
 Before the meeting (#594). The setup (rubrics, template, line-up) comes first, see [Setting up the committee](#setting-up-the-committee). Reading needs `ausschuss.lesen`, all planning `ausschuss.schreiben`, deleting a meeting `ausschuss.freigeben`, saving a template `ausschuss.vorlagen`; the module `ausschuss` must be on, otherwise `404`.
 
-1. **Create:** `POST …/committee/meetings` with `day`, optionally `template_id` (otherwise the default template). Title, place and times come from the template where they are left out, the rubrics become sections, the line-up of the day becomes the attendance with status `expected`. Without a title and without a template the server answers `422`.
+1. **Create:** `POST …/committee/meetings` with `day`, optionally `template_id` (otherwise the default template). Title, place and times come from the template where they are left out, the rubrics become sections, the members of the committee on that day become the attendance with status `expected`. Without a title and without a template the server answers `422`.
 2. **Items:** `POST …/meetings/{meeting_id}/items` with `section_id` and `title` (the preparation starts with the preset of the template). Changing and deleting go through `PATCH` and `DELETE …/items/{committee_item_id}` and carry the `version` of the item: if somebody changed it meanwhile, the server answers `409`; the app reloads the meeting and shows both states.
 3. **Order:** `PUT …/meetings/{meeting_id}/order` with `section_ids` and `item_ids` (the items of each section in order) sorts everything in one call, an item listed under another section moves there.
 4. **Taking over open items:** `GET …/meetings/{meeting_id}/carry-over` shows the open items of the meeting before, `POST` with `item_ids` takes the chosen ones into the section of the same rubric.
-5. **Own attendance:** `PUT …/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Whoever holds no seat on the day gets `422`; a meeting that is neither planned nor running answers `409`. `ausschuss.lesen` is enough for this.
+5. **Own attendance:** `PUT …/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Whoever is not in the committee on the day and not on the list gets `422`; a meeting that is neither planned nor running answers `409`. `ausschuss.lesen` is enough for this.
 6. **Cancelling and template:** `POST …/cancel` cancels a planned or running meeting, `POST …/reinstate` sets it again. `POST …/save-as-template` with `name` saves the structure (without items and people) as a new template.
+7. **Rules:** The meeting has copied the rules of the template. While it is `planned`, `PATCH …/meetings/{meeting_id}` with `rules` changes them for this meeting only (#1449, needs `ausschuss.vorlagen`), after that the server answers `409`.
 
 **Confidentiality:** Items with `confidential: true` are missing entirely without `ausschuss.vertraulich`, also in the counts (`items`) and in the numbering (`number`); their ids answer `404`. Only `GET …/meetings/{meeting_id}/signatures` says with `confidential_left_out` that some are missing from closed minutes. Marking an item confidential needs the right (`403`). An AI assistant through the [MCP server](../mcp.md) never holds `ausschuss.vertraulich`, even if the member does (#602): everything here applies to it as without the right, for `call_api` too; no header and no parameter of the request switches that on or off. Closed minutes (`signing`, `final`) and a newer version of an item answer `409`.
 
@@ -395,8 +396,18 @@ For the blocks of a meeting (#596). Reading needs `ausschuss.lesen`, writing `au
 1. **Appointments:** `POST …/committee/appointments` with `title` and `starts_on`. An own appointment (`origin: own`) is `accepted` or `cancelled`. An invitation (`origin: invitation`) starts as `open` and becomes `polling`, `accepted`, `declined` or `cancelled`. `PATCH …/appointments/{appointment_id}` changes it, a change of status resets `reply_sent`. There is no `version`: the last change wins.
 2. **Project:** `project_id` links a project of the organisation, `project` in the response names it. Both need `organisation.lesen`; without the right `project` is always `null` and `project_id` answers `422`.
 3. **Hints:** `hints` of the list show collisions (`overlap`) and appointments on the same weekend (`same_weekend`) among the appointments of the response. The filters `status`, `starts_on`, `ends_on` shrink the response and with it the hints.
-4. **Birthdays:** `POST …/committee/birthdays` with `name` and `day`; `member_kind` is `active`, `supporting` or `honorary`, `gift_amount` an amount in euros. A birthday is deleted one year after its day, there is no history.
+4. **Birthdays:** `POST …/committee/birthdays` with `name` and `day`; `member_kind` is `active`, `supporting` or `honorary`, `gift_amount` an amount in euros. A birthday is deleted one year after its day, there is no history of its own.
 5. **In the meeting:** If a section has the block `appointments` or `birthdays`, `GET …/meetings/{meeting_id}` returns their content per section in `appointments` and `birthdays`. A closed meeting shows the appointments as they were when it was closed, `birthdays` is empty then (#1112).
+
+## Letters to other clubs
+
+For invitations and letters in the design of the group (#1433). Reading needs `ausschuss.lesen`, writing `ausschuss.schreiben`; the module `ausschuss` must be on, otherwise `404`.
+
+1. **Addresses:** `POST /g/{slug}/addresses` fills the address book of the group, `GET /g/{slug}/addresses?q=` searches it. It belongs to the core, the treasurer uses it, too (#1435).
+2. **Draft:** `POST …/committee/letters` with `subject` or `letter_template_id`, plus `project_id` and `recipients`. A recipient is an entry of the address book (`address_id`) or has data of its own (`name` and more). A recipient from the address book follows it while the letter is a draft.
+3. **View and change:** `GET …/letters/{letter_id}/pdf` shows the PDF, `PATCH …/letters/{letter_id}` changes the draft. `open_points` names placeholders without a value.
+4. **Send:** Tutti sends nothing. The app shares the PDF, with `recipient_id` per recipient, through the system of the device. After that `POST …/letters/{letter_id}/mark-sent` files the PDF and closes the letter, any change then answers `409`.
+5. **Use again:** `POST …/letters/{letter_id}/copy` creates a new draft.
 
 ## Creating a task from the minutes and checking it off
 
@@ -454,7 +465,7 @@ Collecting, suggesting and taking up topics (#598). Reading needs `ausschuss.les
 What the app shows and allows a member before the meeting (#601). Reading needs `ausschuss.lesen`, which also covers one's own attendance; submitting topics needs `ausschuss.schreiben`. The module `ausschuss` must be in `modules` of `GET /me`, the rights are in `permissions` of the group.
 
 1. **Meeting and agenda:** `GET …/committee/meetings` (upcoming first) and `GET …/committee/meetings/{meeting_id}` with sections, items, preparation and attendance. Offline the same comes from the [committee sync](#syncing-the-committee-offline).
-2. **Report attendance:** `PUT …/committee/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Someone who is not in the line-up that day gets `422`. Without a network the app keeps the answer and sends it later; the last one sent wins.
+2. **Report attendance:** `PUT …/committee/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Someone who is neither in the committee that day nor on the list gets `422`. Without a network the app keeps the answer and sends it later; the last one sent wins.
 3. **Submit a topic:** `POST …/committee/topics` with `title` and optionally `description`, `rubric_id` and `wanted_for`. `confidential: true` needs `ausschuss.vertraulich` (`403`). The topic gets the state `requested` and shows up in the suggestions of the meeting (`GET …/meetings/{meeting_id}/topic-suggestions`).
 4. **Own tasks:** `GET …/committee/mine/tasks` shows the open and recently done tasks, see [Ticking off a task](#ticking-off-a-task).
 5. **Documents:** `GET …/committee/meetings/{meeting_id}/documents` lists the documents and links, `file_path` loads the file on its own. Files and anything confidential are only available online.
@@ -514,7 +525,8 @@ The app keeps the card index of the club offline (#726): the people as whole mas
 4. **`403` or `404`:** If `mitglieder.lesen` is missing or the module is off in the group, the app deletes the local card index together with the cursor and no longer shows it. The cursor has to go too: if the member gets the same right back, it would be valid again and deliver only the changes since then.
 5. **One club, one card index:** The card index belongs to the club. If the app has several groups of the same club with the module, it keeps the card index only once; the cursor, however, belongs to the group it was issued in.
 6. **Not offline:** `memo` and `access_link` never come (always `null`). Fields with visibility `bearbeiten` and photos of people who have not shared them only with `mitglieder.bearbeiten`. The app loads photos one by one via `GET …/people/{person_id}/photo`.
-7. **Derived values:** `age`, `minor`, `main_status`, `current` and `active_years` refer to the day of the answer; the app recalculates them itself when needed.
+7. **Derived values:** `age`, `minor`, `main_status`, `current` and `active_years` refer to the day of the answer; the app recalculates them itself when needed. `guardian_missing` arrives anew with the delta when a relation to a guardian is added or removed; on the 18th birthday it ends without a new delivery, so the app reads it only together with `minor`.
+8. **Profile pictures:** When the profile picture of the linked login changes, the person arrives in the delta with a new `photo`, unless the card index has a photo of its own. The delta does not follow a new name of the login or of an instrument.
 
 ## Syncing the books offline
 
@@ -523,7 +535,7 @@ The app of the treasurer keeps the books of the club offline (#706): master data
 1. **Full sync:** `GET /g/{slug}/accounting/sync` without `since`. While `has_more` is true, continue at once with `since=<cursor>`. After the last page the app deletes everything local of the books that the full sync did not name, and stores the last `cursor`.
 2. **Delta:** `GET …/accounting/sync?since=<cursor>`, page by page until `has_more` is false. Each object replaces the stored state entirely, including the lines and `document_ids` of an entry. `deleted` removes objects. The app stores the cursor after every page it has applied.
 3. **Order:** An object can name one that comes on a later page only. The app therefore checks references after the last page.
-4. **Receipts:** The sync names only what is known about them. The app loads the file one by one via `GET …/accounting/documents/{accounting_document_id}/file`, best when it is opened or on Wi-Fi. `sha256` tells it whether it has the file already.
+4. **Receipts:** The sync names only what is known about them. The app loads the file one by one via `GET …/accounting/documents/{accounting_document_id}/file`, best when it is opened or on Wi-Fi. `sha256` tells it whether it has the file already. `waiting` says whether the receipt still waits for an entry, also for receipts of donated things, which are not part of the sync themselves. For receipts loaded before this field existed, the app syncs in full once.
 5. **Derived numbers:** The app works out balances, sums, what is left of the budget and "reversed" from the entries. Drafts do not count. Opening balances (`opening_balances`) and the budget (`budget_lines`) are part of the fiscal year, when one of them changes, the whole year comes again. Online, `GET …/accounting/overview` answers the finished figures. The balance there is that of today, entries with a later date are apart in `upcoming`.
 6. **`410` with `cursor_expired`:** start again at step 1 (no sync for 90 days, members, modules or club of the group or own permissions changed, cursor unreadable).
 7. **`403` or `404`:** If `buchhaltung.lesen` is missing or the module is off in the group, the app deletes the books with the loaded receipts and the cursor and no longer shows them.

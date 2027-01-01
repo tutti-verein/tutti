@@ -79,7 +79,8 @@ class Motif:
         (#755), ``{signing}`` by the id of the minutes waiting for the signature of the demo user
         (#756), ``{played}`` by the id of the played demo setlist with its recordings (#778),
         ``{person}`` by the id of the demo person with the most sections of the card index (#711),
-        ``{bigscore}`` by the id of the big demo score set with 25 lineup lines (#904).
+        ``{bigscore}`` by the id of the big demo score set with 25 lineup lines (#904),
+        ``{letter}`` by the id of the draft of the demo committee, the invitation (#1433).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
@@ -222,6 +223,14 @@ MOTIFS = (
     # Tasks and the decision book of the committee (#597) and the shared list of the own tasks
     Motif("ausschuss-aufgaben", f"/g/{GROUP}/committee/tasks", "desktop"),
     Motif("ausschuss-beschluesse", f"/g/{GROUP}/committee/decisions", "desktop"),
+    # Letters of the committee (#1433): the list, a draft with its recipients and the templates
+    Motif("ausschuss-schreiben", f"/g/{GROUP}/committee/letters", "desktop"),
+    Motif("ausschuss-brief", f"/g/{GROUP}/committee/letters/{{letter}}", "desktop"),
+    Motif("ausschuss-brief", f"/g/{GROUP}/committee/letters/{{letter}}", "handy"),
+    Motif("ausschuss-briefvorlagen", f"/g/{GROUP}/committee/letter-templates", "desktop"),
+    # The address book the letters share with the bookkeeping (#1435)
+    Motif("adressbuch", f"/g/{GROUP}/addresses", "desktop"),
+    Motif("adressbuch", f"/g/{GROUP}/addresses", "handy"),
     # The topic store of the committee (#598)
     Motif("ausschuss-themen", f"/g/{GROUP}/committee/topics", "desktop"),
     # The statute of the committee (#752): reading page with the table of contents and the
@@ -491,9 +500,7 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
     return result.stdout
 
 
-def prepare_data(
-    env: dict[str, str], run_dir: Path
-) -> tuple[str, str, str, str, str, str, str, str, str, str, str, str, str]:
+def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, ...]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
@@ -502,7 +509,7 @@ def prepare_data(
     :return: Value of the session cookie and ids (UUID text) of the demo setlist, this year's
         festival, last year's festival, the demo tuba, the planned and the running meeting,
         the statute, the planned general meeting, the minutes to sign, the played setlist, the
-        person of the master sheet and the big score set.
+        person of the master sheet, the big score set and the draft letter of the committee.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -513,7 +520,8 @@ def prepare_data(
         "from sqlalchemy.orm import Session\n"
         "from tutti.config import get_settings\n"
         "from tutti.models import (\n"
-        "    CommitteeMeeting, CommitteeTask, CommitteeTaskAssignee, CommitteeTaskStatus, Group,\n"
+        "    CommitteeLetter, CommitteeMeeting, CommitteeTask, CommitteeTaskAssignee,\n"
+        "    CommitteeTaskStatus, Group,\n"
         "    BylawKind, CommitteeBylaw, InventoryItem, MeetingKind, MeetingStatus,\n"
         "    Piece, PlanningProject, PlanningTask, RegisterPerson, Role, ScoreSet, Setlist,\n"
         "    TaskStatus,\n"
@@ -622,10 +630,12 @@ def prepare_data(
         "        ScoreSet.group_id == group.id,\n"
         f"        Piece.title == {BIG_SCORE_TITLE!r}))\n"
         "    print(big.id)\n"
+        "    letter = db.scalar(select(CommitteeLetter).where(\n"
+        "        CommitteeLetter.group_id == group.id, CommitteeLetter.sent_on.is_(None)))\n"
+        "    print(letter.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    ids = output.split()[-13:]
-    return tuple(ids)  # type: ignore[return-value]
+    return tuple(output.split()[-14:])
 
 
 @contextlib.contextmanager
@@ -848,6 +858,7 @@ def main(argv: list[str] | None = None) -> int:
             played_id,
             person_id,
             bigscore_id,
+            letter_id,
         ) = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             # Date fields follow the language of the browser, not the ``locale`` of the context
@@ -872,6 +883,7 @@ def main(argv: list[str] | None = None) -> int:
                         played=played_id,
                         person=person_id,
                         bigscore=bigscore_id,
+                        letter=letter_id,
                     )
                     for scheme in motif.schemes:
                         take_shot(

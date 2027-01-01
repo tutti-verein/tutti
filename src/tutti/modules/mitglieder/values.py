@@ -27,6 +27,7 @@ from tutti.models import (
     RegisterAreaPeriod,
     RegisterFunctionPeriod,
     RegisterHonour,
+    RegisterHonourOffice,
     RegisterPersonQualification,
     RegisterRelation,
     RegisterStatusPeriod,
@@ -39,6 +40,7 @@ from tutti.modules.mitglieder.membership_sync import (
     lock_groups_of_value,
     sync_value_people,
 )
+from tutti.modules.mitglieder.own_list_notes import note_value
 from tutti.modules.mitglieder.register import MAX_VALUE_NAME, default_meaning, repeated_place
 
 # Length of ``RegisterValue.name``
@@ -131,6 +133,14 @@ def usage_counts(db: Session, value_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
         select(RegisterHonour.function_value_id, func.count())
         .where(RegisterHonour.function_value_id.in_(ids))
         .group_by(RegisterHonour.function_value_id)
+    )
+    for value_id, number in rows:
+        counts[value_id] = counts.get(value_id, 0) + number
+    # And by those that count several functions (#1454) or ask for years in office (#1441)
+    rows = db.execute(
+        select(RegisterHonourOffice.value_id, func.count())
+        .where(RegisterHonourOffice.value_id.in_(ids))
+        .group_by(RegisterHonourOffice.value_id)
     )
     for value_id, number in rows:
         counts[value_id] = counts.get(value_id, 0) + number
@@ -370,6 +380,19 @@ def _check_meaning(kind: ValueKind, meaning: StatusMeaning | None) -> None:
         raise RegisterValueError(_("Nur ein Status hat eine Bedeutung."), 422, "meaning")
 
 
+def _check_other_club(kind: ValueKind, other_club: bool) -> None:
+    """Keeps the note "time in another club" off everything but a status (#1440).
+
+    :param kind: The list of the value.
+    :param other_club: Whether the time was spent in another club.
+    :raises RegisterValueError: 422 for the note on another list.
+    """
+    if other_club and kind != ValueKind.STATUS:
+        raise RegisterValueError(
+            _("Nur ein Status kann für die Zeit in einem anderen Verein stehen."), 422, "other_club"
+        )
+
+
 def create_value(
     db: Session,
     account_id: uuid.UUID,
@@ -382,6 +405,7 @@ def create_value(
     guardian: bool = False,
     meaning: StatusMeaning | None = None,
     association_name: str | None = None,
+    other_club: bool = False,
     by_name: bool = True,
     ctx: GroupContext | None = None,
 ) -> RegisterValue:
@@ -398,6 +422,7 @@ def create_value(
     :param guardian: Whether person A of the relation is guardian of B, only for ``relation``.
     :param meaning: What a status means (#1066).
     :param association_name: What the association calls a function, only for ``function`` (#722).
+    :param other_club: Whether a status stands for the time in another club, only for ``status``.
     :param by_name: Whether a status without a meaning takes the one its name stands for, when it
         is one Tutti starts with ("Ausgetreten"); ``False`` when somebody chose no meaning.
     :param ctx: Group context of the request, for the right to link the role.
@@ -412,6 +437,7 @@ def create_value(
         _refuse_assistant_role(ctx)
     reverse = _relation_fields(kind, reverse_name, guardian)
     _check_meaning(kind, meaning)
+    _check_other_club(kind, other_club)
     official = _association_name(kind, association_name)
     _check_name_free(db, account_id, kind, cleaned)
     last = db.scalar(
@@ -427,6 +453,7 @@ def create_value(
         position=0 if last is None else last + 1,
         group_id=group_id,
         role_id=role_id,
+        other_club=other_club,
         association_name=official,
         reverse_name=reverse[0],
         guardian=reverse[1],
@@ -452,8 +479,8 @@ def update_value(
     :param db: Database session; flushed, not committed.
     :param value: The value to change.
     :param changes: Any of ``name``, ``archived``, ``group_id``, ``role_id``, ``reverse_name``,
-        ``guardian`` (the last two only for a relation kind), ``meaning`` (only for a status),
-        ``association_name`` (only for a function).
+        ``guardian`` (the last two only for a relation kind), ``meaning`` and
+        ``other_club`` (only for a status), ``association_name`` (only for a function).
     :param ctx: Group context of the request, for the right to link a role. Setting or changing
         the role needs ``gruppe.rollen`` in its group, removing it does not.
     :return: The value.
@@ -497,6 +524,9 @@ def update_value(
     if "meaning" in changes:
         _check_meaning(value.kind, changes["meaning"])
         value.meaning = changes["meaning"]
+    if changes.get("other_club") is not None:
+        _check_other_club(value.kind, changes["other_club"])
+        value.other_club = changes["other_club"]
     if "association_name" in changes:
         value.association_name = _association_name(value.kind, changes["association_name"])
     if "group_id" in changes:
@@ -567,5 +597,6 @@ def delete_value(db: Session, value: RegisterValue) -> None:
             409,
             api_code="in_use",
         )
+    note_value(db, value)
     db.delete(value)
     flush_checked(db)

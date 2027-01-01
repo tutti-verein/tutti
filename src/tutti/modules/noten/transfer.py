@@ -25,6 +25,9 @@ from tutti.i18n import N_, _
 from tutti.models import (
     Group,
     Instrument,
+    PartRequest,
+    PartRequestReason,
+    PartRequestStatus,
     Piece,
     ScoreFile,
     ScoreFileRole,
@@ -42,6 +45,7 @@ from tutti.models import (
     SetlistTemplateEntry,
     SetlistType,
 )
+from tutti.models.base import utc_now
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND, clean_tags
 from tutti.modules.noten.scores.lineup import MAX_PART_COUNT, parts_from_count
 from tutti.modules.noten.setlists.ordering import sort_entries
@@ -96,6 +100,7 @@ def import_scores(
     types = _import_setlist_types(db, group, data.get("setlist_types"))
     setlist_ids = _import_setlists(db, group, data.get("setlists", []), set_ids, types)
     _import_setlist_templates(db, group, data.get("setlist_templates"), set_ids)
+    _import_part_requests(db, group, data.get("part_requests"), set_ids, instruments)
     objects.update({(SCORE_SET_KIND, old): new for old, new in set_ids.items()})
     # Projects of the organisation refer to setlists by their id in the export (#451)
     objects.update({(SETLIST_REFERENCE.key, old): new for old, new in setlist_ids.items()})
@@ -655,6 +660,59 @@ def _import_setlist_templates(
                 )
             )
         db.add(template)
+    db.flush()
+
+
+def _import_part_requests(
+    db: Session,
+    group: Group,
+    requests: Any,
+    set_ids: dict[str, uuid.UUID],
+    instruments: dict[str, Instrument],
+) -> None:
+    """Creates the requests for printed parts of a group (#1467).
+
+    Exports from before have none. The members of the export do not exist here, so every request
+    is for a name. One without name, title or known state is skipped; an unknown score set or
+    instrument stays empty.
+
+    :param db: Database session.
+    :param group: Group the requests join.
+    :param requests: Requests as written under ``part_requests``.
+    :param set_ids: New score set ids by the id in the export.
+    :param instruments: Instruments of this installation by name.
+    """
+    if not isinstance(requests, list):
+        return
+    for data in requests:
+        try:
+            person, title = str(data.get("person") or ""), str(data.get("title") or "")
+            reason = PartRequestReason(str(data.get("reason")))
+            status = PartRequestStatus(str(data.get("status")))
+            created_at = _when(data.get("created_at")) or utc_now()
+            status_at = _when(data.get("status_at")) or created_at
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if not person.strip() or not title.strip():
+            continue
+        instrument, tuning = _instrument_of(data.get("instrument"), instruments)
+        db.add(
+            PartRequest(
+                group_id=group.id,
+                person_name=person[:200],
+                score_set_id=set_ids.get(str(data.get("score_set"))),
+                title=title[:300],
+                instrument_id=instrument.id if instrument else None,
+                tuning=_clean(clean_tuning, data.get("tuning"), tuning),
+                part=_clean(clean_part, data.get("part")),
+                reason=reason,
+                note=str(data["note"])[:500] if data.get("note") else None,
+                status=status,
+                answer=str(data["answer"])[:500] if data.get("answer") else None,
+                created_at=created_at,
+                status_at=status_at,
+            )
+        )
     db.flush()
 
 

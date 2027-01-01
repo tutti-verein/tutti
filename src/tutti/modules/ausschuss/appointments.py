@@ -22,6 +22,7 @@ it); every change leaves a history entry.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 
@@ -36,6 +37,7 @@ from tutti.models import (
     AppointmentOrigin,
     AppointmentStatus,
     CommitteeAppointment,
+    CommitteeLetter,
     CommitteeMeeting,
     Group,
     PlanningProject,
@@ -185,14 +187,14 @@ def can_see_projects(ctx: GroupContext) -> bool:
 def project_names(
     db: Session,
     group: Group,
-    appointments: list[CommitteeAppointment],
+    appointments: Sequence[CommitteeAppointment] | Sequence[CommitteeLetter],
     visible: bool,
 ) -> dict[uuid.UUID, str]:
-    """Looks up the names of the projects a list of appointments names.
+    """Looks up the names of the projects a list of appointments or letters names.
 
     :param db: Database session.
     :param group: Group of the appointments; a project of another group is never named.
-    :param appointments: The appointments.
+    :param appointments: The appointments or letters.
     :param visible: ``can_see_projects`` of the reader; ``False`` gives nothing.
     :return: Name by project id; a project that is gone is missing.
     """

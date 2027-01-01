@@ -78,6 +78,7 @@ from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
     Account,
     AccountingBooks,
+    Address,
     CalendarFeed,
     CashCountKind,
     ChangeGroup,
@@ -95,6 +96,9 @@ from tutti.models import (
     CommitteeElectionCandidate,
     CommitteeItem,
     CommitteeItemLink,
+    CommitteeLetter,
+    CommitteeLetterRecipient,
+    CommitteeLetterTemplate,
     CommitteeMeeting,
     CommitteeOffice,
     CommitteeRubric,
@@ -124,6 +128,8 @@ from tutti.models import (
     Instrument,
     InventoryItem,
     ItemCondition,
+    ListColumnKind,
+    ListGrouping,
     Loan,
     MaintenanceKind,
     MaintenanceStatus,
@@ -132,6 +138,9 @@ from tutti.models import (
     MembershipSource,
     ObjectEvent,
     OnboardingState,
+    PartRequest,
+    PartRequestReason,
+    PartRequestStatus,
     PaymentMethod,
     Piece,
     PlanningAttachment,
@@ -178,8 +187,12 @@ from tutti.models import (
     RegisterFieldValue,
     RegisterFunctionPeriod,
     RegisterHonour,
+    RegisterHonourCondition,
+    RegisterHonourOffice,
     RegisterInstrument,
     RegisterMandate,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -208,12 +221,14 @@ from tutti.models import (
     ValueKind,
 )
 from tutti.models.base import utc_now
+from tutti.models.history import EventOrigin
 from tutti.modules import MODULES
 from tutti.modules.ausschuss.offices import DEFAULT_OFFICES
 from tutti.modules.ausschuss.seats import add_years
 from tutti.modules.ausschuss.signature_checksum import seal
 from tutti.modules.ausschuss.snapshot import closing_snapshot, snapshot_checksum
 from tutti.modules.inventar.checks import set_checks
+from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.maintenance import MaintenanceValues, Report, create_record
 from tutti.modules.inventar.service import (
@@ -228,7 +243,7 @@ from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.leading import claim_free
 from tutti.modules.mitglieder import fee_charges, fee_preview, fee_runs
 from tutti.modules.mitglieder.access import FEES, READ
-from tutti.modules.mitglieder.honours import DEFAULT_HONOURS
+from tutti.modules.mitglieder.honours import DEFAULT_HONOURS, OFFICE_BASES
 from tutti.modules.mitglieder.membership_sync import sync_person
 from tutti.modules.mitglieder.photos import photo_key_for
 from tutti.modules.mitglieder.register import ensure_default_values
@@ -245,7 +260,12 @@ from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
 from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
 from tutti.seed.samples import forscore_backup, forscore_export, part_pdf, portrait_jpeg
-from tutti.storage import committee_file_key, planning_file_key, score_file_key
+from tutti.storage import (
+    committee_file_key,
+    committee_letter_file_key,
+    planning_file_key,
+    score_file_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -386,6 +406,8 @@ class SeedSize:
         and one folder template when the group has a folder; the group also gets one setlist
         copied from its first, so the history shows an origin; 0 for none.
     :ivar repertoire: Pieces of the repertoire folder of each group (#408), 0 for none.
+    :ivar part_requests: Printed parts members asked for per group (#1467), round the members, score
+        sets, reasons and states; 0 for none.
     :ivar returns: Returned handovers of two single items per group (#423), 0 for none; fewer
         when the group has not that many single items that are not issued.
     :ivar reserved: Clothing parts per group, on top of ``items``, that only Locust issues, several
@@ -457,6 +479,10 @@ class SeedSize:
         0 for none.
     :ivar birthdays: Birthdays per group (#596), spread over the year round the kinds of
         membership and serenade wishes; 0 for none.
+    :ivar letters: Letters of the committee per group (#1433), every other one sent with a small
+        PDF, each to ``LETTER_RECIPIENTS`` entries of the address book; 0 for none. Needs
+        ``addresses``.
+    :ivar addresses: Entries of the address book per group (#1433); 0 for none.
     :ivar project_links: Projects each meeting of the committee links (#772): the first agenda items
         of a meeting refer to the projects of the group round the list, and every decision of such
         an item links the same project; 0 for none. Needs ``projects`` and ``meetings``.
@@ -472,6 +498,9 @@ class SeedSize:
         claims wait. Every sixth is a donation, every second of them confirmed (#700). A friends'
         association keeps books of its own in every account, with a quarter of them (#1390). 0 for
         none.
+    :ivar changes: Older entries in the change log of each group (#1458), round its score sets and
+        items, its members and the origins, spread over three years, every fiftieth a deleted
+        object; 0 for none.
     :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the tiles
         (#672) and of the start page (#1365), see ``CUSTOM_LAYOUT_TILES`` and
         ``CUSTOM_HOME_ORDER``; 0 for none.
@@ -486,6 +515,7 @@ class SeedSize:
     items: int = 150
     repertoire: int = 60
     setlist_templates: int = 2
+    part_requests: int = 120
     returns: int = 5
     reserved: int = 3
     stocks: int = 2
@@ -517,9 +547,17 @@ class SeedSize:
     project_links: int = 2
     appointments: int = 60
     birthdays: int = 40
+    letters: int = 60
+    addresses: int = 40
     register: int = 300
     bookings: int = 800
+    changes: int = 3000
     custom_layouts: float = 0.3
+
+
+# Share of deleted objects among the older changes, and the days they are spread over (#1458)
+CHANGE_DELETED_EVERY = 50
+CHANGE_DAYS = 1095
 
 
 class SeedError(Exception):
@@ -828,6 +866,9 @@ def seed_group(
     # After the setlists and the folder and without random numbers, so no other data changes (#854)
     if size.setlist_templates:
         seed_setlist_templates(db, group, made, folder, size.setlist_templates)
+    # Without random numbers, so no other data changes (#1467)
+    if size.part_requests:
+        seed_part_requests(db, group, size.part_requests, score_sets, members)
     if size.items:
         seed_inventory(db, group, size.items, members, rng)
     # Drawn last, so the other data of a group stays the same as before the terms came (#419)
@@ -904,6 +945,9 @@ def seed_group(
     # After the meetings, without random numbers (#596)
     if size.appointments or size.birthdays:
         seed_appointments(db, group, size.appointments, size.birthdays)
+    # Without random numbers, so no other data changes (#1433)
+    if size.addresses:
+        seed_letters(db, group, size.letters, size.addresses, store, pdfs[0] if pdfs else None)
     # Without random numbers, so no other data changes (#709)
     if size.register:
         seed_register(db, group, size.register, members, store)
@@ -926,10 +970,69 @@ def seed_group(
             )
             if size.register:
                 _friends_fees(db, account.id)
+    # Without random numbers, so no other data changes (#1458)
+    if size.changes:
+        seed_changes(db, group, size.changes, [user for _, user in members])
     # Last and without random numbers, so no other data changes (#604)
     if size.calendar_feeds:
         seed_calendar_feeds(db, users[: size.calendar_feeds])
     db.commit()
+
+
+def seed_changes(db: Session, group: Group, count: int, users: list[User]) -> None:
+    """Fills the change log of a group with older entries (#1458).
+
+    A plain insert, so nothing else changes. The page of the administration then has to read,
+    count and filter what a club gathers over the years.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its score sets and items.
+    :param count: Number of entries.
+    :param users: The members, they made the changes in turn.
+    """
+    objects = [
+        *((SCORE_SET_KIND, each) for each in _ids_of(db, ScoreSet, group)),
+        *((ITEM_KIND, each) for each in _ids_of(db, InventoryItem, group)),
+    ]
+    if not objects:
+        return
+    origins = (*EventOrigin, None)
+    now = utc_now()
+    step = timedelta(days=CHANGE_DAYS) / count
+    rows = []
+    for index in range(count):
+        kind, object_id = objects[index % len(objects)]
+        user = users[index % len(users)]
+        # The number of origins shares no factor with it, so everybody works everywhere
+        origin = origins[index // len(users) % len(origins)]
+        gone = index % CHANGE_DELETED_EVERY == 0
+        changes = {"storage_location" if kind == SCORE_SET_KIND else "location": ["A 1", "B 2"]}
+        rows.append(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "kind": kind,
+                "object_id": uuid.uuid4() if gone else object_id,
+                "event": "deleted" if gone else "updated",
+                "occurred_at": now - (count - index) * step,
+                "actor_id": user.id,
+                "actor_name": user.display_name,
+                "origin": origin,
+                "data": {"title": f"Gelöscht {index}"} if gone else {"changes": changes},
+            }
+        )
+    db.execute(insert(ObjectEvent), rows)
+
+
+def _ids_of(db: Session, model: type[ScoreSet] | type[InventoryItem], group: Group) -> list:
+    """Lists the ids of the objects of a group in a fixed order.
+
+    :param db: Database session.
+    :param model: The model.
+    :param group: The group.
+    :return: The ids.
+    """
+    return list(db.scalars(select(model.id).where(model.group_id == group.id).order_by(model.id)))
 
 
 def _friends_fees(db: Session, account_id: uuid.UUID) -> None:
@@ -1008,6 +1111,8 @@ COMMITTEE_RUBRICS = (
 )
 # Building blocks of the first rubric ("Vorstand"), as the demo seed has them (#596)
 COMMITTEE_BLOCKS = ("appointments", "birthdays")
+# Clubs each letter of the committee goes to (#1433)
+LETTER_RECIPIENTS = 5
 # Every how-manyth appointment is an invitation over several days, and every how-manyth date pair
 # lies on one weekend
 APPOINTMENT_MULTI_DAY_EVERY = 10
@@ -1739,6 +1844,88 @@ def seed_appointments(db: Session, group: Group, appointments: int, birthdays: i
         db.execute(insert(CommitteeBirthday), birthday_rows)
 
 
+def seed_letters(
+    db: Session,
+    group: Group,
+    letters: int,
+    addresses: int,
+    store: FileStore | None,
+    pdf: bytes | None,
+) -> None:
+    """Writes the address book, a template and the letters of a group in bulk (#1433).
+
+    Letters lie a week apart, back from today, and go round the address book. Every other one is
+    sent; its PDF is one small file, so it does not show the text. No history, like the other bulk
+    seeds here.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param letters: Letters to write.
+    :param addresses: Entries of the address book to write, at least 1.
+    :param store: File store for the PDFs, ``None`` leaves every letter a draft.
+    :param pdf: The small PDF, ``None`` leaves every letter a draft.
+    """
+    contacts = [
+        {
+            "name": f"Verein {number + 1}",
+            "contact_person": f"Vorstand {number + 1}" if number % 3 else None,
+            "address": f"Musikweg {number + 1}\n12345 Ort {number % 11 + 1}",
+            "email": f"verein-{number + 1}@example.org",
+            "salutation": f"Lieber Vorstand {number + 1}," if number % 3 == 1 else None,
+        }
+        for number in range(addresses)
+    ]
+    address_rows = [{"id": uuid.uuid4(), "group_id": group.id, **each} for each in contacts]
+    letter_rows, recipient_rows = [], []
+    for number in range(letters):
+        letter_id = uuid.uuid4()
+        written_on = today() - timedelta(weeks=number)
+        sent = number % 2 == 1 and store is not None and pdf is not None
+        stored_name = f"{uuid.uuid4().hex}.pdf" if sent else None
+        if sent:
+            store.write_bytes(committee_letter_file_key(group.id, stored_name), pdf)
+        letter_rows.append(
+            {
+                "id": letter_id,
+                "group_id": group.id,
+                "subject": f"Einladung {number + 1}",
+                "salutation": "Liebe Musikfreunde,",
+                "body": "wir laden **{verein}** herzlich ein.\n\n- Mittagstisch\n- Musik\n\n" * 3,
+                "place": "Lasttesthausen",
+                "written_on": written_on,
+                "closing": "Mit musikalischen Grüßen",
+                "sent_on": written_on if sent else None,
+                "stored_name": stored_name,
+                "size_bytes": len(pdf) if sent else 0,
+                "sha256": hashlib.sha256(pdf).hexdigest() if sent else None,
+            }
+        )
+        for position in range(min(LETTER_RECIPIENTS, addresses)):
+            index = (number + position) % addresses
+            recipient_rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "letter_id": letter_id,
+                    "position": position,
+                    "address_id": address_rows[index]["id"],
+                    **contacts[index],
+                }
+            )
+    db.execute(insert(Address), address_rows)
+    db.add(
+        CommitteeLetterTemplate(
+            group_id=group.id,
+            name="Einladung",
+            subject="Einladung zum {projekt}",
+            body="wir laden **{verein}** herzlich zum {projekt} ein.",
+        )
+    )
+    if letter_rows:
+        db.execute(insert(CommitteeLetter), letter_rows)
+        db.execute(insert(CommitteeLetterRecipient), recipient_rows)
+
+
 # Contacts per person of the card index (#709): phone, mobile and email with a level each
 REGISTER_CONTACTS = (
     (ContactKind.PHONE, Sharing.INTERN),
@@ -1767,12 +1954,14 @@ REGISTER_FIELDS = (
     ("Beitragsgruppe intern", FieldKind.NUMBER, (), FieldVisibility.EDIT),
 )
 REGISTER_FIELD_EVERY = (2, 3, 4, 5)
+# Lists the club made itself (#1439): most clubs keep a handful
+REGISTER_OWN_LISTS = 8
 # Relations (#716): of the minors without a login (the birth dates start at 12 years), every
 # second one has a login member of the group as parent ("Meine Daten" then lists the child), the
 # others have no guardian; every n-th adult is also married to the next person
 REGISTER_MINOR_YEARS = 6
 # Every n-th person got the first honour of the catalogue, the one after seven of them has the
-# short one planned for this year (#717)
+# short one planned for this year (#717), the one after eleven the honorary membership (#1441)
 REGISTER_HONOUR_EVERY = 25
 # Every n-th person who has not left has a qualification that ends between 40 days ago and 120 days
 # ahead (expired, expiring, valid), every n-th one also teacher data (#718)
@@ -1833,8 +2022,12 @@ def seed_register(
             RegisterChangeNotice,
             RegisterField,
             RegisterFieldValue,
+            RegisterOwnList,
+            RegisterOwnListColumn,
             RegisterRelation,
             RegisterHonour,
+            RegisterHonourCondition,
+            RegisterHonourOffice,
             RegisterPersonHonour,
             RegisterPersonQualification,
             RegisterTeacher,
@@ -1868,15 +2061,18 @@ def seed_register(
             }
         )
     # The catalogue of honours (#717): the usual steps, one of each rule for supporting members
-    # (#1404) and one short rule, so the people of the load test reach something in the due list.
-    # The first step is awarded to every ``REGISTER_HONOUR_EVERY``-th person and the short one
-    # planned for some others
+    # (#1404), one for several functions together (#1454), the honorary membership with two
+    # conditions (#1441) and one short rule, so the people of the load test reach something in the
+    # due list. The first step is awarded to every
+    # ``REGISTER_HONOUR_EVERY``-th person and the short one planned for some others
     honour_ids = []
     for position, (honour_name, issuer, basis, years) in enumerate(
         (
             *DEFAULT_HONOURS,
             ("Fördernadel Lasttest", HonourIssuer.CLUB, HonourBasis.SUPPORTING_YEARS, 5),
             ("Treuenadel Lasttest", HonourIssuer.CLUB, HonourBasis.TOTAL_YEARS, 10),
+            ("Funktionsnadel Lasttest", HonourIssuer.CLUB, HonourBasis.FUNCTION_YEARS, 3),
+            ("Ehrenmitgliedschaft Lasttest", HonourIssuer.CLUB, HonourBasis.CONDITIONS, None),
             ("Ehrennadel Lasttest", HonourIssuer.CLUB, HonourBasis.ACTIVE_YEARS, 5),
         )
     ):
@@ -1891,10 +2087,34 @@ def seed_register(
                 "years": years,
                 "min_active_years": 5 if basis == HonourBasis.TOTAL_YEARS else 0,
                 "max_years_after_end": 5 if basis == HonourBasis.TOTAL_YEARS else None,
+                "own_club_only": basis == HonourBasis.ACTIVE_YEARS and issuer == HonourIssuer.CLUB,
+                "grants_honorary": basis == HonourBasis.CONDITIONS,
                 "position": position,
                 "archived": False,
             }
         )
+        if basis not in OFFICE_BASES:
+            continue
+        conditions = ((12, 0), (8, 2)) if basis == HonourBasis.CONDITIONS else ()
+        for place, (member_years, office_years) in enumerate(conditions):
+            rows[RegisterHonourCondition].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "honour_id": honour_ids[-1],
+                    "position": place,
+                    "member_years": member_years,
+                    "office_years": office_years,
+                }
+            )
+        for office in values[ValueKind.FUNCTION][:3]:
+            rows[RegisterHonourOffice].append(
+                {
+                    "honour_id": honour_ids[-1],
+                    "value_id": office.id,
+                    "account_id": account.id,
+                }
+            )
     person_ids: list[uuid.UUID] = []
     field_ids = []
     for position, (name, kind, options, visibility) in enumerate(REGISTER_FIELDS):
@@ -1911,6 +2131,43 @@ def seed_register(
                 "created_at": clock_now(),
             }
         )
+    # Every second list filters by an area, every third one groups, each has a column to fill in
+    areas = values[ValueKind.AREA]
+    for number in range(REGISTER_OWN_LISTS):
+        list_id = uuid.uuid4()
+        area = areas[number % len(areas)] if number % 2 else None
+        rows[RegisterOwnList].append(
+            {
+                "id": list_id,
+                "account_id": account.id,
+                "name": f"Liste {number + 1}",
+                "area_id": area.id if area else None,
+                "area_name": area.name if area else "",
+                "group_by": ListGrouping.AREA if number % 3 == 0 else None,
+                "created_at": clock_now(),
+            }
+        )
+        for position, (column_kind, field_id, label) in enumerate(
+            (
+                (ListColumnKind.NAME, None, ""),
+                (ListColumnKind.MOBILE, None, ""),
+                (ListColumnKind.AREAS, None, ""),
+                (ListColumnKind.MEMBER_YEARS, None, ""),
+                (ListColumnKind.FIELD, field_ids[0], REGISTER_FIELDS[0][0]),
+                (ListColumnKind.BLANK, None, "Unterschrift"),
+            )
+        ):
+            rows[RegisterOwnListColumn].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "list_id": list_id,
+                    "position": position,
+                    "kind": column_kind,
+                    "field_id": field_id,
+                    "label": label,
+                }
+            )
     portrait = portrait_jpeg("LT", (120, 150, 190))
     moment = clock_now()
     for index in range(count):
@@ -1998,6 +2255,18 @@ def seed_register(
                     "account_id": account.id,
                     "person_id": person_id,
                     "honour_id": honour_ids[-1],
+                    "state": HonourState.PLANNED,
+                    "year": base.year,
+                }
+            )
+        elif index % REGISTER_HONOUR_EVERY == 11:
+            # The honour of the honorary membership without the status (#1441)
+            rows[RegisterPersonHonour].append(
+                {
+                    "id": uuid.uuid4(),
+                    "account_id": account.id,
+                    "person_id": person_id,
+                    "honour_id": honour_ids[-2],
                     "state": HonourState.PLANNED,
                     "year": base.year,
                 }
@@ -2603,6 +2872,68 @@ def seed_repertoire(
     folder.entries = lines
     db.add(folder)
     return folder
+
+
+def seed_part_requests(
+    db: Session,
+    group: Group,
+    count: int,
+    score_sets: list[ScoreSet],
+    members: list[tuple[Membership, User]],
+) -> None:
+    """Writes requests for printed parts in bulk (#1467), a third of them still to be done.
+
+    Nobody waits twice for the same part: the pairs of member and score set never repeat within
+    ``members`` times ``score_sets`` rows. No history, like the other bulk seeds here.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param count: Requests to write.
+    :param score_sets: The score sets of the group.
+    :param members: The members of the group.
+    """
+    db.flush()
+    playing = dict(
+        db.execute(
+            select(MemberInstrument.membership_id, MemberInstrument.instrument_id).where(
+                MemberInstrument.membership_id.in_([each.id for each, _user in members])
+            )
+        ).all()
+    )
+    reasons, moment, rows = list(PartRequestReason), clock_now(), []
+    states = (
+        PartRequestStatus.OPEN,
+        PartRequestStatus.HANDED_OVER,
+        PartRequestStatus.HANDED_OVER,
+        PartRequestStatus.READY,
+        PartRequestStatus.HANDED_OVER,
+        PartRequestStatus.DECLINED,
+    )
+    for number in range(min(count, len(members) * len(score_sets))):
+        membership, user = members[number % len(members)]
+        score_set = score_sets[(number // len(members) + number % len(members)) % len(score_sets)]
+        status = states[number % len(states)]
+        asked = moment - timedelta(days=number % 300, minutes=number)
+        rows.append(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "membership_id": membership.id,
+                "person_name": user.display_name,
+                "score_set_id": score_set.id,
+                "title": score_set.piece.title,
+                "instrument_id": playing.get(membership.id),
+                "reason": reasons[number % len(reasons)],
+                "note": "Beim Auftritt verloren" if number % 4 == 0 else None,
+                "status": status,
+                "answer": "Nicht mehr im Bestand" if status == PartRequestStatus.DECLINED else None,
+                "created_by_id": user.id,
+                "created_at": asked,
+                "status_at": asked,
+            }
+        )
+    if rows:
+        db.execute(insert(PartRequest), rows)
 
 
 def seed_setlist_templates(

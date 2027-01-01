@@ -22,8 +22,8 @@ msgstr "You can only choose “Present”, “Online” or “Excused”."
 msgid "Für diese Sitzung lässt sich die Teilnahme nicht mehr melden."
 msgstr "Attendance can no longer be reported for this meeting."
 
-msgid "Nur Personen der Besetzung können ihre Teilnahme selbst melden."
-msgstr "Only people of the line-up can report their own attendance."
+msgid "Nur Mitglieder des Ausschusses und Personen auf der Liste können ihre Teilnahme selbst melden."
+msgstr "Only members of the committee and people on the list can report their own attendance."
 
 msgid "Für vertrauliche Punkte fehlt das Recht."
 msgstr "The right for confidential items is missing."

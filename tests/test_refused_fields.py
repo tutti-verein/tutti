@@ -338,6 +338,14 @@ NO_FIELD = {
         "tutti.modules.ausschuss.assembly",
         "Die Stimmen erreichen die nötige Mehrheit nicht.",
     ): "about the decision in the path",
+    (
+        "tutti.modules.ausschuss.meetings",
+        "Zu dieser Sitzung gibt es keine Vorlage mehr.",
+    ): "about the meeting in the path, only the web takes the rules of the template over",
+    (
+        "tutti.modules.ausschuss.letter_setup",
+        "Mehr als {limit} Einträge gehen nicht.",
+    ): "the list of the group is full, nothing is wrong with the new entry",
     ("tutti.modules.ausschuss.documents_api", "MailOff()"): "answers 409, no mail is set up",
     ("tutti.modules.ausschuss.send", "MailOff()"): "answers 409, no mail is set up",
     ("tutti.modules.ausschuss.send", "SendFailed("): "answers 502, no mail went out",

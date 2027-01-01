@@ -55,7 +55,7 @@ def times(env: Env, name: str, *periods: tuple[str, int | None, int | None]) -> 
             value,
             date(first, 1, 1) if first else None,
             date(last, 12, 31) if last else None,
-            counts_for_honours=value == ACTIVE,
+            counts_for_honours=value.startswith(ACTIVE),
         )
     return person
 

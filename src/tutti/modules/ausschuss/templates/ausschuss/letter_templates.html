@@ -1,0 +1,128 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Templates of letters with sender and footer in the administration (#1433, list_letter_templates_page in
+   letter_setup_routes.py). Receives ``rows`` (template and what its dialog holds), ``letter_settings``
+   (letter_setup.LetterSettings), ``placeholders``, the limits and ``base``. One dialog serves all rows (dialog-fill.js). #}
+{% extends "admin/group_base.html" %}
+{% from "ausschuss/_letters.html" import placeholder_help %}
+{% block admin_title %}{{ _("Briefvorlagen") }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Briefvorlagen") }}</h1>
+    <p>{{ _("Texte, mit denen ein Schreiben des Ausschusses beginnt, dazu Absender und Fußzeile für alle Schreiben.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#letter-template-modal" data-action="{{ base }}" data-heading="{{ _("Neue Vorlage") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Vorlage") }}</button>
+  </div>
+</div>
+
+<section class="nw-section">
+  <div class="nw-card">
+    <h2 class="nw-card-title">{{ _("Absender und Fußzeile") }}</h2>
+    {# Label above the value: both are long lines of an address #}
+    <dl class="mb-3">
+      <dt class="fw-normal nw-muted">{{ _("Absender") }}</dt><dd>{{ letter_settings.sender or "–" }}</dd>
+      <dt class="fw-normal nw-muted">{{ _("Fußzeile") }}</dt><dd class="nw-inv-note mb-0">{{ letter_settings.footer or "–" }}</dd>
+    </dl>
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#letter-settings-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Ändern") }}<span class="visually-hidden"> {{ _("Absender und Fußzeile") }}</span></button>
+    </div>
+  </div>
+</section>
+
+<section class="nw-section">
+  <h2>{{ _("Vorlagen") }}</h2>
+  {% if rows %}
+  <ul class="nw-list">
+    {% for each, values in rows %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ each.name }}</strong>
+        {% if each.subject %}<small class="d-block nw-muted">{{ each.subject }}</small>{% endif %}
+      </div>
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#letter-template-modal" data-action="{{ base }}/{{ each.id }}" data-heading="{{ _("Vorlage ändern") }}" data-values="{{ values|tojson|forceescape }}" aria-label="{{ _("%(name)s ändern", name=each.name) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <form method="post" action="{{ base }}/{{ each.id }}/delete" data-confirm="{{ _("Vorlage „%(name)s“ wirklich löschen? Schreiben daraus bleiben unverändert.", name=each.name) }}">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=each.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-envelope-paper" aria-hidden="true"></i>
+    <strong>{{ _("Noch keine Vorlagen.") }}</strong>
+    <p>{{ _("Lege zum Beispiel eine Einladung an, die Name, Tag und Ort aus dem Projekt übernimmt.") }}</p>
+  </div>
+  {% endif %}
+</section>
+
+<div class="modal fade" id="letter-settings-modal" tabindex="-1" aria-labelledby="letter-settings-heading" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/settings">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="letter-settings-heading">{{ _("Absender und Fußzeile") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="letter-sender">{{ _("Absender") }}</label>
+          <input class="form-control" id="letter-sender" name="sender" maxlength="{{ max_name }}" value="{{ letter_settings.sender }}" autocomplete="off" placeholder="{{ _("Musikverein, Straße, PLZ Ort") }}" aria-describedby="letter-sender-help">
+          <p class="form-text" id="letter-sender-help">{{ _("Steht klein über der Anschrift, damit sie im Fenster des Umschlags zu lesen ist.") }}</p>
+        </div>
+        <div>
+          <label class="form-label" for="letter-footer">{{ _("Fußzeile") }}</label>
+          <textarea class="form-control" id="letter-footer" name="footer" rows="8" maxlength="{{ max_footer }}" aria-describedby="letter-footer-help">{{ letter_settings.footer }}</textarea>
+          <p class="form-text" id="letter-footer-help">{{ _("Zum Beispiel Vorstand, Bankverbindung und Vereinsregister. Eine Leerzeile beginnt die nächste von höchstens drei Spalten.") }}</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="letter-template-modal" tabindex="-1" aria-labelledby="letter-template-heading" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="letter-template-heading">{{ _("Neue Vorlage") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="letter-template-name">{{ _("Name der Vorlage") }}</label>
+          <input class="form-control" id="letter-template-name" name="name" maxlength="{{ max_name }}" autocomplete="off" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="letter-template-subject">{{ _("Betreff") }}</label>
+          <input class="form-control" id="letter-template-subject" name="subject" maxlength="{{ max_name }}" autocomplete="off" placeholder="{{ _("z. B. Einladung zum {projekt}") }}">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="letter-template-salutation">{{ _("Anrede") }}</label>
+          <input class="form-control" id="letter-template-salutation" name="salutation" maxlength="{{ max_name }}" autocomplete="off" placeholder="{{ _("z. B. Liebe Musikfreunde,") }}">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="letter-template-body">{{ _("Text") }}</label>
+          <textarea class="form-control" id="letter-template-body" name="body" rows="10" maxlength="{{ max_text }}"></textarea>
+          {{ placeholder_help(placeholders) }}
+        </div>
+        <div>
+          <label class="form-label" for="letter-template-closing">{{ _("Grußformel") }}</label>
+          <input class="form-control" id="letter-template-closing" name="closing" maxlength="{{ max_name }}" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -592,6 +592,8 @@ MEMBERSHIP_ROUTES = (
     # The own tasks from the minutes and the list of all own tasks (#597)
     "/g/{slug}/committee/mine",
     "/g/{slug}/mine/tasks",
+    # "Meine Notenanfragen" (#1467): the own requests for printed parts
+    "/g/{slug}/part-requests/mine",
     # The calendar subscription (#604): the link of the own user, a page of the profile (#1364), and
     # its former address, which leads there
     "/g/{slug}/profile/calendar",

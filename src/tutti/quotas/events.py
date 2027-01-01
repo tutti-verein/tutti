@@ -24,6 +24,7 @@ from tutti.models import (
     AccountingExpenseClaim,
     AccountingExpenseDraft,
     CommitteeDocument,
+    CommitteeLetter,
     Group,
     ImportJob,
     InventoryAttachment,
@@ -398,6 +399,62 @@ def donation_receipt_removed(mapper, connection, target: AccountingDonationRecei
     """
     ref = f"accounting-donation-receipt:{target.id}"
     book_on(connection, target.account_id, QuotaMetric.STORAGE, -target.size, ref=ref)
+
+
+def _book_letter(connection: Connection, letter: CommitteeLetter, amount: int) -> None:
+    """Adds an amount to the storage counter for the PDF of a sent letter (#1433).
+
+    :param connection: Connection of the flush.
+    :param letter: The letter.
+    :param amount: Bytes, negative to give them back.
+    """
+    account_id = _account_of_group(connection, letter.group_id)
+    if account_id:
+        book_on(
+            connection,
+            account_id,
+            QuotaMetric.STORAGE,
+            amount,
+            group_id=letter.group_id,
+            ref=f"committee-letter:{letter.id}",
+        )
+
+
+@event.listens_for(CommitteeLetter, "after_insert")
+def letter_taken_over(mapper, connection, target: CommitteeLetter) -> None:  # noqa: ANN001
+    """Adds the PDF of a sent letter that comes with an import to the storage counter (#1433).
+
+    :param mapper: Mapper of ``CommitteeLetter``.
+    :param connection: Connection of the flush.
+    :param target: The new letter; a draft has no file.
+    """
+    if target.size_bytes:
+        _book_letter(connection, target, target.size_bytes)
+
+
+@event.listens_for(CommitteeLetter, "after_update")
+def letter_sent(mapper, connection, target: CommitteeLetter) -> None:  # noqa: ANN001
+    """Adds the PDF of a letter to the storage counter when it is marked as sent (#1433).
+
+    :param mapper: Mapper of ``CommitteeLetter``.
+    :param connection: Connection of the flush.
+    :param target: The changed letter; its file never changes.
+    """
+    history = inspect(target).attrs.size_bytes.history
+    if history.has_changes() and history.deleted:
+        _book_letter(connection, target, target.size_bytes - history.deleted[0])
+
+
+@event.listens_for(CommitteeLetter, "after_delete")
+def letter_removed(mapper, connection, target: CommitteeLetter) -> None:  # noqa: ANN001
+    """Gives the PDF of a deleted letter back.
+
+    :param mapper: Mapper of ``CommitteeLetter``.
+    :param connection: Connection of the flush.
+    :param target: The deleted letter.
+    """
+    if target.size_bytes:
+        _book_letter(connection, target, -target.size_bytes)
 
 
 @event.listens_for(AccountingAudit, "after_update")

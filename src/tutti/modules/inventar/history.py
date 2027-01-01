@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session
 
+from tutti.history.found import name_with
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import is_suspended, jsonable, record_event
 from tutti.i18n import _l
@@ -38,6 +39,7 @@ from tutti.models import (
     ObjectLink,
 )
 from tutti.modules.inventar.access import WRITE
+from tutti.modules.inventar.history_objects import find_items
 from tutti.modules.inventar.history_text import item_event, present_item_event
 from tutti.modules.inventar.maintenance import HISTORY_FIELDS as MAINTENANCE_FIELDS
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
@@ -114,6 +116,8 @@ HISTORY_KIND = HistoryKind(
     # Keys, raw values and the German labels of older events in the language of the reader
     present=present_item_event,
     event_text=item_event,
+    find_objects=find_items,
+    name_in=name_with("number"),
 )
 
 

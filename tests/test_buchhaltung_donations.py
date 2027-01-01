@@ -282,7 +282,11 @@ def test_changes_are_recorded(books: Books, kim: User) -> None:
     values = donations.DonationValues(donor.id, WAIVER, Decimal("60.00"), GIVEN, purpose="Reise")
     donations.update_donation(db, books.group, donation.id, values, seen)
     db.commit()
-    event = db.scalars(select(ObjectEvent).where(ObjectEvent.event == "updated")).one()
+    event = db.scalars(
+        select(ObjectEvent).where(
+            ObjectEvent.event == "updated", ObjectEvent.object_id == donation.id
+        )
+    ).one()
     assert event.data["changes"] == {"amount": ["50.00", "60.00"], "purpose": ["", "Reise"]}
     with pytest.raises(AccountingError, match="inzwischen geändert"):
         donations.update_donation(db, books.group, donation.id, values, seen)

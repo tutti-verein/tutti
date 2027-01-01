@@ -6,7 +6,8 @@ Musterhausen, each with every module switched on and a little of everything the 
 
 - ``members``: invented members with their instruments (they cannot log in),
 - ``noten``: score sets with lineup and synthetic parts, a comment, purchase data with receipt,
-  an upcoming and a played setlist, an overdue and a returned loan,
+  an upcoming and a played setlist, an overdue and a returned loan, printed parts musicians still
+  need in every state (#1467),
 - ``forscore``: in Beispielstadt, a forScore backup compared with the stock (fields filled, a
   draft setlist with a hint line for a piece that is not in the stock),
 - ``inventar``: items of every area with maintenance, a stocktaking, photos, an invoice, a
@@ -71,6 +72,7 @@ from tutti.modules.mitglieder.register import ensure_default_values
 from tutti.quotas.reconcile import refresh_storage
 from tutti.seed.ausschuss import seed_committee
 from tutti.seed.buchhaltung import seed_accounting
+from tutti.seed.change_log import acting_as, demo_members, seed_change_log
 from tutti.seed.figures import seed_downloads, seed_history
 from tutti.seed.foerderverein import seed_friends, seed_friends_fees
 from tutti.seed.forscore import seed_forscore_sync
@@ -103,6 +105,7 @@ from tutti.seed.mitglieder import (
     seed_register_helpers,
     seed_register_honours,
     seed_register_loans,
+    seed_register_own_lists,
     seed_register_qualifications,
     seed_register_relations,
     seed_register_retention,
@@ -112,6 +115,7 @@ from tutti.seed.noten import (
     PIECES,
     ensure_pieces,
     seed_folder_exports,
+    seed_part_requests,
     seed_score_loans,
     seed_scores,
     seed_setlists,
@@ -184,27 +188,30 @@ def seed_group(
     create_standard_roles(db, group)
     members = seed_members(db, group, rng)
 
-    score_sets = seed_scores(db, settings, store, group, pieces)
-    seed_score_loans(db, group, score_sets, members, rng)
-    seed_inventory(db, group, BORROWED.get(slug, frozenset()))
-    seed_inventory_extras(db, settings, group, members, rng)
-    seed_returned_handover(db, group, members)
-    seed_stock_loans(db, group, members)
-    seed_setlists(db, group, score_sets)
-    if members:
-        # The first member is the one the demo logs in as
-        seed_folder_exports(db, group, members[0][1])
-    if slug in FULL_GROUPS:
-        seed_forscore_sync(db, group)
-        seed_loan_terms(db, group)
-        seed_slip_signatures(group)
-        seed_damage_report(db, settings, group)
-    # After the terms, so the confirmation copies them (#421)
-    seed_confirmations(db, group)
-    # So the members with issued items reach "Meine Ausrüstung" and confirm there
-    seed_equipment_role(db, group)
-    seed_organisation(db, settings, group, members)
-    seed_committee(db, settings, group, members)
+    # The history names the first member, as if they had entered everything (#1458)
+    with acting_as(db, members, 0):
+        score_sets = seed_scores(db, settings, store, group, pieces)
+        seed_score_loans(db, group, score_sets, members, rng)
+        seed_part_requests(db, group, score_sets, members)
+        seed_inventory(db, group, BORROWED.get(slug, frozenset()))
+        seed_inventory_extras(db, settings, group, members, rng)
+        seed_returned_handover(db, group, members)
+        seed_stock_loans(db, group, members)
+        seed_setlists(db, group, score_sets)
+        if members:
+            # The first member is the one the demo logs in as
+            seed_folder_exports(db, group, members[0][1])
+        if slug in FULL_GROUPS:
+            seed_forscore_sync(db, group)
+            seed_loan_terms(db, group)
+            seed_slip_signatures(group)
+            seed_damage_report(db, settings, group)
+        # After the terms, so the confirmation copies them (#421)
+        seed_confirmations(db, group)
+        # So the members with issued items reach "Meine Ausrüstung" and confirm there
+        seed_equipment_role(db, group)
+        seed_organisation(db, settings, group, members)
+        seed_committee(db, settings, group, members)
     seed_downloads(db, group, rng)
     db.flush()
     return group
@@ -228,36 +235,40 @@ def seed_groups(
         pieces_of_group = pieces[slug in ENGLISH_GROUPS]
         created.append(seed_group(db, settings, slug, name, pieces_of_group, number))
     by_slug = {group.slug: group for group in db.scalars(select(Group))}
-    # One card index per club, after all groups exist: its areas are the groups of the account
-    demo = demo_register(db, default_account(db), [slug for slug, _name in GROUPS])
-    seed_register(db, demo)
-    seed_register_extras(db, settings, demo)
-    seed_register_relations(db, demo)
-    seed_register_honours(db, demo)
-    seed_register_qualifications(db, demo)
-    seed_register_fees(db, settings, demo)
-    seed_register_helpers(db, demo)
-    seed_register_loans(db, demo)
-    seed_register_retention(db, demo)
-    seed_register_bank_log(db, demo)
-    seed_register_start(db, demo)
-    # The books belong to the club too; the group that leads them holds the festival they mention
-    demo_books = own_groups(db) == 0
-    if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
-        seed_accounting(db, settings, by_slug[SHARE[0]])
-    # After the books, so the closed run proposes its entry (#720)
-    seed_register_fee_runs(db, settings, demo)
-    # After the books, whose accounts the cash registers name (#698)
-    for group in created:
-        if group.slug in FULL_GROUPS:
-            seed_cash_registers(db, settings, group, demo_books)
-    # Last of the books, so the purchases and events of the club are in its own already (#1390)
-    if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
-        friends = seed_friends(db, settings, by_slug[SHARE[0]])
-        if friends is not None and demo.fresh:
-            seed_friends_fees(db, settings, by_slug[SHARE[0]], friends)
-        # Its group is an area of the shared card index, like every group of the account
-        ensure_default_values(db, default_account(db))
+    # What belongs to the whole club is entered by the first member of the first group (#1458)
+    leading = by_slug.get(SHARE[0])
+    with acting_as(db, demo_members(db, leading) if leading is not None else [], 0):
+        # One card index per club, after all groups exist: its areas are the groups of the account
+        demo = demo_register(db, default_account(db), [slug for slug, _name in GROUPS])
+        seed_register(db, demo)
+        seed_register_extras(db, settings, demo)
+        seed_register_own_lists(db, demo)
+        seed_register_relations(db, demo)
+        seed_register_honours(db, demo)
+        seed_register_qualifications(db, demo)
+        seed_register_fees(db, settings, demo)
+        seed_register_helpers(db, demo)
+        seed_register_loans(db, demo)
+        seed_register_retention(db, demo)
+        seed_register_bank_log(db, demo)
+        seed_register_start(db, demo)
+        # The books belong to the club too; the group that leads them holds the festival they name
+        demo_books = own_groups(db) == 0
+        if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
+            seed_accounting(db, settings, by_slug[SHARE[0]])
+        # After the books, so the closed run proposes its entry (#720)
+        seed_register_fee_runs(db, settings, demo)
+        # After the books, whose accounts the cash registers name (#698)
+        for group in created:
+            if group.slug in FULL_GROUPS:
+                seed_cash_registers(db, settings, group, demo_books)
+        # Last of the books, so the purchases and events of the club are in its own already (#1390)
+        if demo_books and SHARE[0] in by_slug and by_slug[SHARE[0]] in created:
+            friends = seed_friends(db, settings, by_slug[SHARE[0]])
+            if friends is not None and demo.fresh:
+                seed_friends_fees(db, settings, by_slug[SHARE[0]], friends)
+            # Its group is an area of the shared card index, like every group of the account
+            ensure_default_values(db, default_account(db))
     owner, recipient = (by_slug.get(slug) for slug in SHARE)
     if owner in created and recipient is not None:
         seed_share(db, owner, recipient)
@@ -309,7 +320,12 @@ def seed(db: Session, settings: Settings) -> int:
         remove_files(settings, group_ids)
         raise
     for importer in [group for group in created if group.slug in FULL_GROUPS]:
-        try_import(db, settings, importer)
+        with acting_as(db, demo_members(db, importer), 0):
+            try_import(db, settings, importer)
+    # Last, so these changes are the newest of each group
+    for group in created:
+        seed_change_log(db, group)
+    db.commit()
     return len(group_ids)
 
 

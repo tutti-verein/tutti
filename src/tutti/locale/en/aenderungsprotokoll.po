@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of what only the change log of a group shows (#1458).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Der CSV-Export enthält die neuesten %(count)s Änderungen. Grenze den Zeitraum ein, um ältere zu bekommen."
+msgstr "The CSV export contains the newest %(count)s changes. Narrow the period to get older ones."
+
+msgid "Eintrag im Adressbuch"
+msgstr "Address book entry"
+
+msgid "Einzelheiten"
+msgstr "Details"
+
+msgid "Rollen und Mitglieder"
+msgstr "Roles and members"
+
+msgid "Hauptfarbe"
+msgstr "Main colour"
+
+msgid "Schrift"
+msgstr "Font"
+
+msgid "Schrift der Überschriften"
+msgstr "Font of the headings"
+
+msgid "Unterschriftszeilen auf Leihscheinen"
+msgstr "Signature lines on loan slips"
+
+msgid "Zeile für Erziehungsberechtigte auf Leihscheinen"
+msgstr "Line for legal guardians on loan slips"
+
+msgid "Werteliste"
+msgstr "Value list"
+
+msgid "neu: {}"
+msgstr "new: {}"
+
+msgid "entfernt: {}"
+msgstr "removed: {}"
+
+msgid "Einrichtung"
+msgstr "Setup"
+
+msgid "Hinweise zu Ämtern"
+msgstr "Notes on offices"
+
+msgid "Briefvorlage"
+msgstr "Letter template"
+
+msgid "Auswahlwerte"
+msgstr "Choices"
+
+msgid "Foto oder Dokument"
+msgstr "Photo or document"
+
+msgid "Ehrung im Katalog"
+msgstr "Honour in the catalogue"
+
+msgid "Fällig am Tag"
+msgstr "Due on day"
+
+msgid "Vorschlag bis Alter"
+msgstr "Suggested up to age"
+
+msgid "Vorschlag für Status"
+msgstr "Suggested for status"
+
+msgid "Familienbeitrag"
+msgstr "Family fee"
+
+msgid "Fällig bis"
+msgstr "Due by"
+
+msgid "Einzug eines Rechtsträgers"
+msgstr "Direct debit of a legal entity"
+
+msgid "Eigene Liste"
+msgstr "Own list"
+
+msgid "Bankverbindung des Vereins"
+msgstr "Bank details of the club"
+
+msgid "Chronik behalten"
+msgstr "Keep the chronicle"
+
+msgid "Wert einer Werteliste"
+msgstr "Value of a value list"
+
+msgid "Verbandsbezeichnung"
+msgstr "Name used by the association"
+
+msgid "Name von der anderen Seite"
+msgstr "Name from the other side"
+
+msgid "Setlist-Typ"
+msgstr "Setlist type"
+
+msgid "Setlist-Vorlage"
+msgstr "Setlist template"
+
+msgid "Erreicht am"
+msgstr "Reached on"
+
+msgid "Tag im Schichtplan"
+msgstr "Day in the shift plan"
+
+msgid "Einteilung"
+msgstr "Assignment"
+
+msgid "Kategorie der Mitbringliste"
+msgstr "Category of the bring list"
+
+msgid "Reservierung"
+msgstr "Reservation"
+
+msgid "Kontakt im Projekt"
+msgstr "Contact in the project"
+
+msgid "Rückmeldung"
+msgstr "Feedback"
+
+msgid "Phase"
+msgstr "Phase"
+
+msgid "Texte"
+msgstr "Texts"
+
+msgid "Teil eines Projekts"
+msgstr "Part of a project"
+
+msgid "Helfer oder Kontakt"
+msgstr "Helper or contact"
+
+msgid "Projektvorlage"
+msgstr "Project template"
+
+msgid "durch %(name)s"
+msgstr "by %(name)s"

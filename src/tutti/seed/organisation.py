@@ -74,8 +74,7 @@ is written through the service, so checks and history apply as in the app.
 
 import secrets
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import select
@@ -85,7 +84,6 @@ from tutti.calendar_feed.service import TOKEN_BYTES, all_kinds, hash_token
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
-from tutti.history.actor import ACTOR_KEY, set_actor
 from tutti.i18n import reset_language, set_language
 from tutti.models import (
     AttachmentKind,
@@ -212,6 +210,7 @@ from tutti.modules.organisation.shifts import (
 )
 from tutti.modules.organisation.slip_drawings import salad_png
 from tutti.modules.organisation.tasks import person_key
+from tutti.seed.change_log import acting_as
 from tutti.seed.language import english
 from tutti.seed.samples import letter_pdf, photo_jpeg, receipt_pdf
 
@@ -909,10 +908,10 @@ def _this_years_extras(
     )
     set_task_status(db, fireworks, TaskStatus.DROPPED, None)
     _this_years_milestones(db, group, project, members)
-    with _acting_as(db, members, 1):
+    with acting_as(db, members, 1):
         add_task_note(db, order, t("note_order"))
         add_task_note(db, helpers, t("note_helperlist"))
-    with _acting_as(db, members, 0):
+    with acting_as(db, members, 0):
         add_task_note(db, cash, t("note_cash"))
 
 
@@ -1202,27 +1201,6 @@ def _club_clothing_records(
         NoteValues(title="Größen sammeln", body="Liste bis Monatsende im Probenraum aushängen."),
         _user(members, 0),
     )
-
-
-@contextmanager
-def _acting_as(db: Session, members: list[tuple[Membership, User]], index: int) -> Iterator[None]:
-    """Writes the history of the block in the name of a member, as a request of theirs would.
-
-    :param db: Database session.
-    :param members: Memberships and users of the group.
-    :param index: Position of the member; without one the history stays without a name.
-    :return: A context manager without value.
-    """
-    saved = db.info.get(ACTOR_KEY)
-    if index < len(members):
-        set_actor(db, members[index][1])
-    try:
-        yield
-    finally:
-        if saved is None:
-            db.info.pop(ACTOR_KEY, None)
-        else:
-            db.info[ACTOR_KEY] = saved
 
 
 def _templates(
@@ -2168,7 +2146,7 @@ def _feedback(
         t("fb_photo_file"),
         author(0),
     )
-    with _acting_as(db, members, 0):
+    with acting_as(db, members, 0):
         merge_feedback(db, bar_narrow, [bar_queue])
         merge_feedback(db, power, [fuse])
         for entry, status in (

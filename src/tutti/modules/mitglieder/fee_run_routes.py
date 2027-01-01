@@ -46,16 +46,12 @@ from tutti.modules.mitglieder.fee_preview import (
 from tutti.modules.mitglieder.fee_routes import METHOD_LABELS, form_day, refuse
 from tutti.modules.mitglieder.fee_runs_api import send_file
 from tutti.modules.mitglieder.fees import RegisterFeeError
+from tutti.modules.mitglieder.labels import RUN_STATUS_LABELS
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/register/fee-runs", tags=["register"])
 
 PER_PAGE = 25
-STATUS_LABELS = {
-    FeeRunStatus.DRAFT: _l("Entwurf"),
-    FeeRunStatus.CLOSED: _l("abgeschlossen"),
-    FeeRunStatus.CANCELLED: _l("zurückgenommen"),
-}
 STATUS_BADGES = {
     FeeRunStatus.DRAFT: "warn",
     FeeRunStatus.CLOSED: "ok",
@@ -178,7 +174,7 @@ def runs_page(
             "page": page,
             "pages": max(1, -(-total // PER_PAGE)),
             "path": runs_path(ctx),
-            "status_labels": STATUS_LABELS,
+            "status_labels": RUN_STATUS_LABELS,
             "status_badges": STATUS_BADGES,
             "can_setup": ctx.can(SETUP),
             **_form_context(ctx, db, None),
@@ -282,7 +278,7 @@ def run_page(
         "runs_url": runs_path(ctx),
         "charges_url": f"/g/{ctx.group.slug}/register/fee-charges",
         "people_url": f"/g/{ctx.group.slug}/register/people",
-        "status_labels": STATUS_LABELS,
+        "status_labels": RUN_STATUS_LABELS,
         "status_badges": STATUS_BADGES,
         "period_label": period_label,
         "can_setup": ctx.can(SETUP),

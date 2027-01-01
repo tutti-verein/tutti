@@ -46,6 +46,7 @@ from tutti.models import (
     Account,
     AccountState,
     Group,
+    ListColumnKind,
     Loan,
     Membership,
     MembershipSource,
@@ -67,7 +68,7 @@ from tutti.modules import switch_modules
 from tutti.modules.buchhaltung.history import ENTRY_KIND
 from tutti.modules.buchhaltung.setup import lock_books
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOANS
-from tutti.modules.mitglieder import erasure, fees, membership_sync, people, periods
+from tutti.modules.mitglieder import erasure, fees, membership_sync, own_lists, people, periods
 from tutti.modules.mitglieder.access_links import claim_link, create_link
 from tutti.modules.mitglieder.events import next_change
 from tutti.modules.mitglieder.history import PERSON_KIND
@@ -1110,3 +1111,43 @@ def test_a_fee_changed_during_a_leaving_keeps_its_end(
             .limit(1)
         ).one()
         assert all(entry.valid_to.isoformat() in text for text in last.data["fees"])
+
+
+def test_a_list_saved_twice_at_once_keeps_one_set_of_columns(factory: sessionmaker) -> None:  # noqa: F811
+    """A double click replaces the columns twice; the later save wins as a whole (#1439)."""
+    viewer = own_lists.ListViewer(restricted=True, fees=True)
+    name, city, mobile = (
+        own_lists.ColumnSpec(kind)
+        for kind in (ListColumnKind.NAME, ListColumnKind.CITY, ListColumnKind.MOBILE)
+    )
+    with factory() as db:
+        group = make_group(db, "beispielstadt", "Stadtkapelle Beispielstadt")
+        own_id = own_lists.create_list(
+            db, group.account_id, {"name": "Freizeit", "columns": [name]}, viewer
+        ).id
+        account_id = group.account_id
+        db.commit()
+
+    def save(*columns: own_lists.ColumnSpec) -> Callable[[Session], None]:
+        """Builds a request that saves the list.
+
+        :param columns: The columns it sends.
+        :return: The request.
+        """
+
+        def request(db: Session) -> None:
+            """Loads the list like the route and saves it.
+
+            :param db: Database session.
+            """
+            own = own_lists.find_list(db, account_id, own_id)
+            assert len(own.columns) == 1
+            own_lists.update_list(db, own, {"columns": columns}, viewer)
+
+        return request
+
+    race(factory, save(name, city), save(name, mobile))
+
+    with factory() as db:
+        own = own_lists.find_list(db, account_id, own_id)
+        assert [column.kind for column in own.columns] == [name.kind, mobile.kind]

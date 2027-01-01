@@ -45,9 +45,11 @@ from tutti.mcp_server.accounting_recurring_tools import register_accounting_recu
 from tutti.mcp_server.accounting_report_tools import register_accounting_report_tools
 from tutti.mcp_server.accounting_setup_tools import register_accounting_setup_tools
 from tutti.mcp_server.accounting_tools import register_accounting_tools
+from tutti.mcp_server.address_tools import register_address_tools
 from tutti.mcp_server.bring_tools import register_bring_tools
 from tutti.mcp_server.bylaw_tools import register_bylaw_tools
 from tutti.mcp_server.cash_tools import register_cash_tools
+from tutti.mcp_server.committee_letter_tools import register_committee_letter_tools
 from tutti.mcp_server.committee_meeting_tools import register_committee_meeting_tools
 from tutti.mcp_server.committee_record_tools import register_committee_record_tools
 from tutti.mcp_server.committee_setup_tools import register_committee_setup_tools
@@ -75,6 +77,7 @@ from tutti.mcp_server.organisation_record_tools import register_organisation_rec
 from tutti.mcp_server.organisation_tools import DryRunArg, register_organisation_tools
 from tutti.mcp_server.organisation_work_tools import register_organisation_work_tools
 from tutti.mcp_server.paging import read_all
+from tutti.mcp_server.part_request_tools import register_part_request_tools
 from tutti.mcp_server.people import fold
 from tutti.mcp_server.print_template_tools import register_print_template_tools
 from tutti.mcp_server.profile_tools import register_profile_tools
@@ -84,6 +87,7 @@ from tutti.mcp_server.register_fee_tools import register_register_fee_tools
 from tutti.mcp_server.register_field_tools import register_register_field_tools
 from tutti.mcp_server.register_honour_tools import register_register_honour_tools
 from tutti.mcp_server.register_overview_tools import register_register_overview_tools
+from tutti.mcp_server.register_own_list_tools import register_register_own_list_tools
 from tutti.mcp_server.register_qualification_tools import register_register_qualification_tools
 from tutti.mcp_server.register_relation_tools import register_register_relation_tools
 from tutti.mcp_server.register_tools import register_register_tools
@@ -96,6 +100,7 @@ from tutti.mcp_server.shift_edit_tools import register_shift_edit_tools
 from tutti.mcp_server.shift_tools import register_shift_tools
 from tutti.mcp_server.visibility import SHARED_TOOLS, ModuleTools, tool_visibility
 from tutti.models import SetlistKind
+from tutti.modules import module_of
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
 from tutti.modules.noten.api import (
     Duration,
@@ -966,6 +971,38 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             if permission not in found["permissions"]:
                 raise ToolError(f"Tutti antwortet 403: Dafür fehlt das Recht {permission}.")
 
+    async def require_addresses(ctx: Context, group: str | None) -> None:
+        """Refuses a dry run on the address book like the API refuses the real call (#1435).
+
+        Several modules open the address book, each with rights of its own
+        (``ModuleSpec.address_book``), so ``require`` with one permission does not fit.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :raises ToolError: 404 when no module of the group uses the address book, 403 when the
+            member may not write in it or the account of the group may only be read.
+        """
+        user = user_of(ctx)
+        slug = await resolve_group(user, group)
+        for found in await my_groups(user):
+            if found["slug"] != slug:
+                continue
+            specs = [module_of(entry["key"]) for entry in found["modules"]]
+            uses = [spec.address_book for spec in specs if spec and spec.address_book]
+            if not uses:
+                raise ToolError("Tutti antwortet 404: Die Gruppe hat kein Adressbuch.")
+            if found["read_only"]:
+                raise ToolError("Tutti antwortet 403: Das Konto der Gruppe ist nur lesbar.")
+            held = found["permissions"]
+            if not any(use.read in held and use.write in held for use in uses):
+                raise ToolError(
+                    "Tutti antwortet 403: Dafür fehlt das Recht "
+                    + " oder ".join(use.write for use in uses)
+                    + "."
+                )
+
+    # Address book of the group, shared by the modules that write to others (#1435)
+    register_address_tools(server, call, require_addresses)
     # Projects, tasks and checklists of the organisation module (#455)
     register_organisation_tools(organisation, call)
     register_project_tools(organisation, call, require)
@@ -991,6 +1028,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     # Committee setup (offices, line-up, rubrics, templates, settings) and records (#864)
     register_committee_setup_tools(ausschuss, call, require)
     register_committee_record_tools(ausschuss, call, require)
+    # Letters of the committee with templates and letterhead (#1433)
+    register_committee_letter_tools(ausschuss, call, require)
     # Member records of the club (#708)
     register_register_tools(mitglieder, call)
     register_register_field_tools(mitglieder, call)
@@ -1000,6 +1039,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     register_register_fee_run_tools(mitglieder, call)
     register_register_relation_tools(mitglieder, call)
     register_register_overview_tools(mitglieder, call)
+    register_register_own_list_tools(mitglieder, call)
     # Bookkeeping of the club (#691) and its setup (#693)
     register_accounting_tools(buchhaltung, call)
     register_accounting_setup_tools(buchhaltung, call)
@@ -1029,6 +1069,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     # Score sets beyond the details (create, delete, comments, history, parts, lineup, receipt),
     # input help and label formats, and the import assistant (#861)
     register_score_tools(noten, call, call_user)
+    # Printed parts musicians still need (#1467)
+    register_part_request_tools(noten, call)
     register_import_tools(importer, call)
     # The shared instrument list and its synonyms for a group (#920)
     register_instrument_tools(server, call)

@@ -6,6 +6,7 @@ Tests with another size or an empty database stay in ``tests/test_loadtest.py``.
 """
 
 from copy import deepcopy
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,7 @@ from tutti.models import (
     AccountingEntryLine,
     AccountingExpenseClaim,
     CommitteeDocument,
+    CommitteeLetter,
     Group,
     InventoryItem,
     Loan,
@@ -63,11 +65,15 @@ from tutti.models import (
     SetlistTemplate,
     User,
 )
+from tutti.models.base import utc_now
+from tutti.models.history import EventOrigin
 from tutti.modules.buchhaltung import bank_matching
 from tutti.modules.buchhaltung.audit import check_books
 from tutti.modules.buchhaltung.setup import settings_of
+from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, categories
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.forscore_sync.service import Selection, analyze
 from tutti.modules.noten.forscore_sync.source import read_source
 from tutti.musical_keys import KEY_CHOICES, MusicalKey, check_tempo, clean_time_signature
@@ -233,6 +239,11 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
     ).all()
     assert any(row.url for row in meeting_documents)
     assert any(not row.url for row in meeting_documents)
+    # ... and the PDFs of the sent letters (#1433)
+    letters = db_session.scalars(
+        select(CommitteeLetter.size_bytes).where(CommitteeLetter.group_id == group.id)
+    ).all()
+    assert any(letters)
     # ... and the photos of the member records (#716)
     photos = db_session.scalar(
         select(func.coalesce(func.sum(RegisterPerson.photo_size_bytes), 0)).where(
@@ -284,6 +295,7 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         sum(row[0].size_bytes for row in files)
         + sum(documents)
         + sum(row.size_bytes for row in meeting_documents)
+        + sum(letters)
         + photos
         + sum(accounting)
         + sum(claim.size for claim in claims)
@@ -316,6 +328,26 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         "instruments",
         "clothing",
     }
+
+
+def test_seed_fills_the_change_log(db_session: Session, seeded: dict) -> None:
+    """The change log of a group reaches back for years, over people, origins and deletions."""
+    group = db_session.scalar(select(Group).where(Group.slug == group_slug(0)))
+    events = list(
+        db_session.scalars(
+            select(ObjectEvent).where(
+                ObjectEvent.group_id == group.id,
+                ObjectEvent.kind.in_([SCORE_SET_KIND, ITEM_KIND]),
+                ObjectEvent.actor_id.is_not(None),
+            )
+        )
+    )
+
+    assert len(events) >= SMALL.changes
+    assert {event.origin for event in events} == {*EventOrigin, None}
+    assert len({event.actor_id for event in events}) == SMALL.members
+    assert any(event.event == "deleted" for event in events)
+    assert min(event.occurred_at for event in events) < utc_now() - timedelta(days=1000)
 
 
 def test_seed_skips_groups_already_there(db_session: Session, settings: Settings) -> None:
@@ -755,6 +787,27 @@ def test_seed_links_items_to_topics_in_every_status(db_session: Session, seeded:
         assert touched <= {TopicStatus.SCHEDULED, TopicStatus.DEFERRED, TopicStatus.DONE}
 
 
+def test_seed_gives_every_group_letters_and_an_address_book(
+    db_session: Session, seeded: dict
+) -> None:
+    """Each group holds an address book and letters, every other one sent with its PDF (#1433)."""
+    from tutti.models import Address, CommitteeLetterRecipient
+
+    for group in full_groups(db_session):
+        letters = db_session.scalars(
+            select(CommitteeLetter).where(CommitteeLetter.group_id == group.id)
+        ).all()
+        counts = [
+            db_session.scalar(
+                select(func.count()).select_from(table).where(table.group_id == group.id)
+            )
+            for table in (Address, CommitteeLetterRecipient)
+        ]
+        assert len(letters) == SMALL.letters
+        assert {letter.sent_on is None for letter in letters} == {True, False}
+        assert counts == [SMALL.addresses, SMALL.letters * min(5, SMALL.addresses)]
+
+
 def test_seed_gives_every_group_appointments_and_birthdays(
     db_session: Session, seeded: dict
 ) -> None:
@@ -973,7 +1026,10 @@ def test_seed_writes_a_catalogue_of_honours_with_awarded_and_planned_ones(
     db_session: Session,
 ) -> None:
     """Each account has the catalogue and some honours awarded and planned for this year (#717)."""
+    from tutti.clock import today
     from tutti.models import HonourState, RegisterHonour, RegisterPersonHonour
+    from tutti.modules.mitglieder.honorary import open_memberships
+    from tutti.modules.mitglieder.honours import due_entries
 
     for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
         assert (
@@ -982,7 +1038,7 @@ def test_seed_writes_a_catalogue_of_honours_with_awarded_and_planned_ones(
                 .select_from(RegisterHonour)
                 .where(RegisterHonour.account_id == group.account_id)
             )
-            == 10
+            == 12
         )
         states = set(
             db_session.scalars(
@@ -992,6 +1048,11 @@ def test_seed_writes_a_catalogue_of_honours_with_awarded_and_planned_ones(
             )
         )
         assert states == {HonourState.AWARDED, HonourState.PLANNED}
+        # The honorary membership has conditions, and somebody waits for the status (#1441)
+        assert open_memberships(db_session, group.account_id, today())
+        assert any(
+            entry.condition for entry in due_entries(db_session, group.account_id, today().year)
+        )
 
 
 def test_seed_lets_functions_give_register_roles(db_session: Session) -> None:
@@ -1032,6 +1093,30 @@ def test_seed_writes_custom_fields_values_and_stand_in_photos(
         ).all()
         assert with_photo
         assert all(store.size(p.photo_key) == p.photo_size_bytes for p in with_photo)
+
+
+def test_seed_writes_requests_for_printed_parts(db_session: Session, seeded: dict) -> None:
+    """Members wait for parts in every state, some with a PDF to print (#1467)."""
+    from tutti.modules.noten.part_requests import service
+
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        found, total = service.list_requests(db_session, group, which=service.PartRequestFilter.ALL)
+        assert total and {each.status for each in found} == set(service.PartRequestStatus)
+        assert any(service.matching_files(each) for each in found)
+
+
+def test_seed_writes_lists_the_club_made_itself(db_session: Session, seeded: dict) -> None:
+    """Every club has own lists with filters, groups and an empty column (#1439)."""
+    from tutti.modules.mitglieder.own_list_table import build_table
+    from tutti.modules.mitglieder.own_lists import ListViewer, all_lists
+
+    viewer = ListViewer(restricted=True, fees=True)
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        lists = all_lists(db_session, group.account_id)
+        assert len(lists) == 8
+        assert any(own.area_id for own in lists) and any(own.group_by for own in lists)
+        table = build_table(db_session, lists[0], viewer)
+        assert table.rows and not table.missing and len(table.columns) == 6
 
 
 def test_seed_writes_relations_parents_and_minors_without_a_guardian(

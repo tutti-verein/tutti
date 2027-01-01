@@ -336,7 +336,11 @@ def test_my_start_page_is_read_arranged_and_reset(
 ) -> None:
     """The blocks of "Für mich" are read, the layout set (dry run first) and reset (#1365)."""
     member(db_session, make_group(db_session, "beispielstadt"))
-    layout = {**GROUP, "blocks": ["folder"], "hidden": ["folder", "shifts"]}
+    layout = {
+        **GROUP,
+        "blocks": ["folder"],
+        "hidden": ["folder", "my-part-requests", "shifts"],
+    }
     hidden_too = {**GROUP, "include_hidden": True}
     with mcp_client(app, settings, db_session, idp) as client:
         dry = run(client, idp, "set_start_page_preferences", layout)
@@ -347,9 +351,9 @@ def test_my_start_page_is_read_arranged_and_reset(
         reset_dry = run(client, idp, "reset_start_page_preferences", GROUP)
         reset = run(client, idp, "reset_start_page_preferences", {**GROUP, "dry_run": False})
     assert dry["written"] is False and dry["keys_unknown_now_but_kept"] == ["shifts"]
-    assert [block["key"] for block in before["blocks"]] == ["folder"]
+    assert [block["key"] for block in before["blocks"]] == ["my-part-requests", "folder"]
     assert real["written"] is True and real["blocks"][0]["hidden"] is True
-    assert after["count"] == 0 and everything["count"] == 1
+    assert after["count"] == 0 and everything["count"] == 2
     assert reset_dry["written"] is False and reset["written"] is True
     assert reset["blocks"][0]["hidden"] is False
 

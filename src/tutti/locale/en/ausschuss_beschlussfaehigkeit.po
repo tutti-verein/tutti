@@ -235,3 +235,33 @@ msgstr "The result has to match the deciding vote of the chair."
 #: modules/ausschuss/common.py
 msgid "Höchstens {limit} Stimmen."
 msgstr "At most {limit} votes."
+
+msgid "Nur bei einer geplanten Sitzung lassen sich die Regeln ändern."
+msgstr "The rules can only be changed while the meeting is planned."
+
+msgid "Zu dieser Sitzung gibt es keine Vorlage mehr."
+msgstr "This meeting no longer has a template."
+
+msgid "Für die Regeln einer Sitzung fehlt das Recht."
+msgstr "You do not have the right to change the rules of a meeting."
+
+msgid "Regeln der Sitzung gespeichert."
+msgstr "Rules of the meeting saved."
+
+msgid "Regeln aus der Vorlage übernommen."
+msgstr "Rules taken over from the template."
+
+msgid "Gilt nur für diese Sitzung und nur, solange sie geplant ist. Tagesordnung und Teilnahme bleiben."
+msgstr "Applies to this meeting only, and only while it is planned. Agenda and attendance stay."
+
+msgid "Die Vorlage „%(name)s“ hat inzwischen andere Regeln."
+msgstr "The template “%(name)s” has different rules by now."
+
+msgid "Regeln aus der Vorlage übernehmen"
+msgstr "Take over the rules of the template"
+
+msgid "Die Regeln stimmen mit der Vorlage „%(name)s“ überein."
+msgstr "The rules match the template “%(name)s”."
+
+msgid "Ein Beschluss dieser Sitzung ist per Stichentscheid gefallen, deshalb bleibt der Stichentscheid eingeschaltet."
+msgstr "A decision of this meeting was taken by the deciding vote, so the deciding vote stays switched on."

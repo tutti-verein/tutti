@@ -144,6 +144,37 @@ def test_erase_clears_data_and_history(db_session: Session, settings: Settings) 
     assert erasure.due_people(db_session, group.account_id, LATER) == []
 
 
+def test_erasing_a_guardian_renumbers_the_child(db_session: Session, settings: Settings) -> None:
+    """The relation goes with the data, so the app learns that a guardian is missing (#1425)."""
+    (group,) = make_club(db_session, "beispiel")
+    ctx = keeper_context(db_session, group)
+    guardian = make_person(db_session, group.account, "7", "Gegangen")
+    child = make_person(db_session, group.account, "8", "Kind")
+    kind = RegisterValue(
+        account_id=group.account_id, kind=ValueKind.RELATION, name="Vormund", guardian=True
+    )
+    db_session.add(kind)
+    db_session.flush()
+    db_session.add(
+        RegisterRelation(
+            account_id=group.account_id,
+            person_a_id=guardian.id,
+            kind_value_id=kind.id,
+            person_b_id=child.id,
+        )
+    )
+    leave(db_session, group, guardian, "Ausgetreten", LEFT)
+    db_session.refresh(child)
+    before = child.change_seq
+
+    erasure.erase_person(db_session, ctx, guardian, settings)
+    db_session.commit()
+    db_session.refresh(child)
+
+    assert db_session.scalars(select(RegisterRelation)).all() == []
+    assert child.change_seq > before
+
+
 def test_the_rule_for_the_dead_goes_before_the_one_for_leavers(db_session: Session) -> None:
     """Who left and then died stays for the chronicle, whatever the shorter period says (#1067)."""
     (group,) = make_club(db_session, "beispiel")

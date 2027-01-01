@@ -42,6 +42,7 @@ BOTH_WAYS = {
     "ForscoreSetlist",
     "ForscoreSetlistItem",
     "ItemDoc",
+    "LetterSettingsBody",
     "MilestoneDoc",
     "OfficeSettingsBody",
     "PackageDoc",
@@ -267,7 +268,9 @@ def test_every_request_refuses_unknown_fields() -> None:
 
 
 def test_no_decimal_number_is_a_json_number() -> None:
-    numbers = {(model, name) for model, name, field in fields() if '"number"' in json.dumps(field)}
+    numbers = {
+        (model, name) for model, name, field in fields() if '"type": "number"' in json.dumps(field)
+    }
     assert numbers == MIXED_VALUES and not {name for name, _field in numbers} & answers()
     assert [
         (path, parameter["name"])

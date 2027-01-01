@@ -93,6 +93,9 @@ msgstr "Confidential items are never sent by email."
 msgid "Zur Wahl stehen die Personen der Besetzung, die eine E-Mail-Adresse haben und das Protokoll lesen dürfen."
 msgstr "The people of the line-up who have an email address and may read the minutes can be chosen."
 
+msgid "Wer nicht zum Ausschuss gehört, zum Beispiel Kassenprüfer, ist nicht vorausgewählt."
+msgstr "Anyone outside the committee, such as auditors, is not preselected."
+
 msgid "PDF anhängen"
 msgstr "Attach PDF"
 

@@ -39,6 +39,7 @@ from tutti.modules.ausschuss.decisions import decision_number
 from tutti.modules.ausschuss.history import MEETING_KIND
 from tutti.modules.ausschuss.history_text import RESULT_LABELS
 from tutti.modules.ausschuss.pdf import agenda_pdf, minutes_pdf
+from tutti.modules.ausschuss.quorum import committee_seats
 from tutti.modules.ausschuss.seats import seats_of
 from tutti.modules.ausschuss.visibility import visible_decisions, visible_items
 
@@ -78,11 +79,14 @@ class Recipient:
     :param membership_id: Membership of the person, the key of the choice.
     :param name: Name as the line-up shows it.
     :param email: Address of the account.
+    :param in_committee: Whether the person belongs to the committee; the dialog preselects only
+        those, auditors can be added by hand (#1452).
     """
 
     membership_id: uuid.UUID
     name: str
     email: str
+    in_committee: bool
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,8 @@ def committee_recipients(
 
     The agenda goes to those in office on the day of the meeting, so somebody who starts in
     January gets the one of January in December already. Minutes go to those in office today.
+    Who belongs to the committee on that day says ``quorum.committee_seats``, as for the
+    attendance list.
 
     :param db: Database session.
     :param group: Group of the committee.
@@ -135,6 +141,7 @@ def committee_recipients(
     day = today()
     if meeting is not None and what_to_send(meeting) == AGENDA:
         day = max(day, meeting.day)
+    members = {seat.membership_id for seat, _chair, _order in committee_seats(db, group.id, day)}
     found: dict[uuid.UUID, Recipient] = {}
     for seat in seats_of(db, group, on=day):
         if seat.membership_id is None or seat.membership_id in found:
@@ -150,7 +157,10 @@ def committee_recipients(
         if READ not in granted:
             continue
         found[seat.membership_id] = Recipient(
-            seat.membership_id, seat_label(db, seat), membership.user.email
+            seat.membership_id,
+            seat_label(db, seat),
+            membership.user.email,
+            seat.membership_id in members,
         )
     return list(found.values())
 

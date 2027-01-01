@@ -459,6 +459,10 @@ class CommitteeSettings(Base):
     )
     reminder_days_before: Mapped[int] = mapped_column(Integer, default=3, server_default=text("3"))
     reminder_hour: Mapped[int] = mapped_column(Integer, default=18, server_default=text("18"))
+    # Letters (#1433): the line above the address of the recipient in the window of the envelope,
+    # and the text at the bottom of every page; a blank line in it starts the next column
+    letter_sender: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    letter_footer: Mapped[str] = mapped_column(String(1000), default="", server_default="")
     updated_at: Mapped[datetime] = _updated_at()
 
 

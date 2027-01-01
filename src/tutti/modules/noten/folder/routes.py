@@ -69,6 +69,7 @@ from tutti.modules.noten.folder.service import (
     plan_folder,
     store_show_recordings,
 )
+from tutti.modules.noten.part_requests.routes import piece_context
 from tutti.modules.noten.setlists.routes import GroupSetlist
 from tutti.parts import OwnPart
 from tutti.ratelimit import enforce
@@ -342,6 +343,7 @@ def folder_page(
     request: Request,
     ctx: GroupAccess,
     setlist: GroupSetlist,
+    db: DbSession,
     part: str | None = None,
     since: SinceDay = None,
 ) -> HTMLResponse:
@@ -350,6 +352,7 @@ def folder_page(
     :param request: Current request.
     :param ctx: Group context of the request.
     :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
     :param part: Part a Notenwart chose (``PartChoice.key``), empty for the own instruments.
     :param since: Only pieces added on or after this day, for a small update (#408).
     :return: Rendered page.
@@ -357,16 +360,18 @@ def folder_page(
     """
     own, choice = chosen_parts(ctx, setlist, part)
     may_choose = ctx.can(CHOOSE_PART_PERMISSION)
+    plan = plan_folder(setlist, own, since=since)
     return templates.TemplateResponse(
         request,
         "folder/setlist.html",
         {
             "ctx": ctx,
             "setlist": setlist,
-            "plan": plan_folder(setlist, own, since=since),
+            "plan": plan,
             "since": since,
             "choice": choice,
             "choices": part_choices(setlist) if may_choose else [],
+            **piece_context(ctx, db, {item.score_set.id for item in plan.items}),
         },
     )
 

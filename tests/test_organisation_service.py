@@ -280,7 +280,7 @@ def test_milestone_in_group_hides_milestone_of_another_group(
 def test_delete_project_removes_tasks_and_their_history(
     db_session: Session, group: Group, project: PlanningProject, settings: Settings
 ) -> None:
-    """Deleting a project removes its tasks and the events of project and tasks."""
+    """Deleting a project removes its tasks and the events of both; one tells of the deletion."""
     task = make_task(db_session, project, assignee_name="Hilde Helfer")
     task_id, project_id = task.id, project.id
     assert events_of(db_session, TASK_KIND, task_id)
@@ -291,7 +291,8 @@ def test_delete_project_removes_tasks_and_their_history(
     # Query instead of get(): the session may still hold an object the database cascade removed
     remaining = db_session.scalars(select(PlanningTask).where(PlanningTask.id == task_id))
     assert remaining.first() is None
-    assert events_of(db_session, PROJECT_KIND, project_id) == []
+    left = events_of(db_session, PROJECT_KIND, project_id)
+    assert [event.event for event in left] == ["deleted"]
     assert events_of(db_session, TASK_KIND, task_id) == []
     leftovers = db_session.scalars(select(ObjectEvent).where(ObjectEvent.group_id == group.id))
     assert not [event for event in leftovers if "Hilde Helfer" in str(event.data)]

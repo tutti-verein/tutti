@@ -19,6 +19,7 @@ from tutti.modules.leading import leading_group
 from tutti.project_links.kinds import (
     ProjectCosts,
     ProjectDiscussion,
+    ProjectLetter,
     ProjectLinkProvider,
 )
 
@@ -75,6 +76,22 @@ def discussions_visible(ctx: GroupContext) -> bool:
         module.project_discussions is not None and ctx.can(module.project_discussions.permission)
         for module in enabled_modules(ctx.group)
     )
+
+
+def letters_of(db: Session, ctx: GroupContext, project_id: uuid.UUID) -> list[ProjectLetter] | None:
+    """Lists the letters of the committee that belong to a project (#1433).
+
+    :param db: Database session.
+    :param ctx: Group, user and permissions of the request.
+    :param project_id: The project, of the group.
+    :return: The letters, drafts first; ``None`` while the committee is off or the member may not
+        read it.
+    """
+    for module in enabled_modules(ctx.group):
+        source = module.project_letters
+        if source is not None and ctx.can(source.permission):
+            return source.letters(db, ctx, project_id)
+    return None
 
 
 def _books(db: Session, group: Group) -> tuple[ProjectCosts, Group] | None:

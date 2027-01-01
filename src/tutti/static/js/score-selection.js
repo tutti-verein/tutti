@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Selection bar of the score list (#730, scores/list.html and scores/_results.html). The row checkboxes
-// (name="id") belong to the filter form; this script counts the checked ones, shows the bar "N ausgewählt"
+// Selection bar of a list: the score list (#730, scores/list.html and scores/_results.html) and the requests for
+// printed parts (#1467, part_requests/list.html). The row checkboxes (name="id") belong to the filter form or to the
+// form the bar names in data-form; this script counts the checked ones, shows the bar "N ausgewählt"
 // with its buttons as soon as one is checked, and drives the header checkbox "select all on this page".
 // Table and phone list both carry a box per score set but only one is visible, so the count is made of the
 // distinct values of the visible boxes. htmx replaces the results while filtering, so everything listens on
@@ -12,9 +13,10 @@
 (function () {
   "use strict";
 
-  if (!document.getElementById("score-selbar")) { return; }
+  var first = document.querySelector(".nw-selbar");
+  if (!first) { return; }
 
-  var BOXES = 'input[type="checkbox"][name="id"][form="score-filters"]';
+  var BOXES = 'input[type="checkbox"][name="id"][form="' + (first.dataset.form || "score-filters") + '"]';
 
   /**
    * Tells whether an element is shown (the table or the list is hidden by a media query).
@@ -42,7 +44,7 @@
    */
   function refresh() {
     // Fresh lookups: after a history restore the old nodes are gone
-    var bar = document.getElementById("score-selbar");
+    var bar = document.querySelector(".nw-selbar");
     if (!bar) { return; }
     var counter = bar.querySelector(".nw-selbar-count");
     var countText = bar.getAttribute("data-count-text") || "{n}";

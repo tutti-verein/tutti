@@ -70,9 +70,9 @@ from tutti.modules.mitglieder.consents import CONSENT_LABELS, consent_rows, set_
 from tutti.modules.mitglieder.elsewhere import look
 from tutti.modules.mitglieder.fee_routes import fee_context
 from tutti.modules.mitglieder.fees import fees_ending_with
-from tutti.modules.mitglieder.field_routes import KIND_LABELS as FIELD_KIND_LABELS
 from tutti.modules.mitglieder.history import person_history_kind
 from tutti.modules.mitglieder.honour_routes import STATE_LABELS
+from tutti.modules.mitglieder.labels import FIELD_KIND_LABELS
 from tutti.modules.mitglieder.membership_sync import kept_roles
 from tutti.modules.mitglieder.photos import photo_view
 from tutti.modules.mitglieder.qualification_routes import STATE_LABELS as QUALIFICATION_STATE_LABELS

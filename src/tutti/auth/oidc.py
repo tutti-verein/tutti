@@ -334,6 +334,8 @@ def sign_in(
     db.commit()
     if not _picture_unknown(user, claims, settings):
         refresh_picture(user, claims.get("picture"), settings, http_client, access_token)
+    # A new picture numbers the person in the card index (#1425). Only then the login waits for an
+    # import of members or a move of a group; most logins bring the picture that is there already
     db.commit()
     # Modules bring their memberships up to date (#713); imported here, the registry imports auth
     from tutti.modules import run_login_hooks

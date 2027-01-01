@@ -81,6 +81,12 @@ def test_consent_and_the_foreign_club_decide_what_the_lists_show(env: Env) -> No
     period = f"starts_on={soon.isoformat()}&ends_on={(soon + timedelta(days=9)).isoformat()}"
     chosen = env.client.get(f"{BASE}/lists/birthdays?{period}", headers=env.headers).json()
     assert f"starts_on={chosen['starts_on']}&ends_on={chosen['ends_on']}" == period
+    whole = env.client.get(f"{BASE}/lists/round_birthdays?year=2030", headers=env.headers).json()
+    assert (whole["kind"], whole["starts_on"], whole["ends_on"]) == (
+        "round_birthdays",
+        "2030-01-01",
+        "2030-12-31",
+    )
     address = env.client.get(f"{BASE}/lists/address", headers=env.headers).json()
     assert "Fremd" not in " ".join(" ".join(row) for row in address["rows"])
     body = env.client.get(f"{BASE}/upcoming", headers=env.headers).json()

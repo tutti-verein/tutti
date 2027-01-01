@@ -2,14 +2,15 @@
 """Tools of the MCP server for the honours of the member records (#717).
 
 The catalogue (list for every reader; create, change, delete, order and the default steps with
-``mitglieder.einrichten``), the honours of a person (list for every reader; enter, change and
-remove with ``mitglieder.bearbeiten``) and the honours falling due in a year: who reaches an honour
-on 31 December, planning, awarding and unplanning a selection in one step, and handing the list to
-the committee as a topic (#960). People and honours are named by UUID or by their name as the lists
-show them. Downloads (the order list as CSV and the certificates) and the upload of a certificate
-are binary and have no tool (``EXCEPTIONS`` of ``tests/test_mcp_api_coverage.py``). Every tool goes
-through the API of the group (``call`` of ``tools.py``), so the rights of the member apply, and
-every writing tool answers a plan unless the assistant passes ``dry_run=false``.
+``mitglieder.einrichten``), the rules of the club for all honours (#1440, #1442), the honours of a
+person (list for every reader; enter, change and remove with ``mitglieder.bearbeiten``) and the
+honours falling due in a year, with the status of the honorary members (#1441): who reaches an
+honour on 31 December, planning, awarding and unplanning a selection in one step, and handing the
+list to the committee as a topic (#960). People and honours are named by UUID or by their name as
+the lists show them. Downloads (the order list as CSV and the certificates) and the upload of a
+certificate are binary and have no tool (``EXCEPTIONS`` of ``tests/test_mcp_api_coverage.py``).
+Every tool goes through the API of the group (``call`` of ``tools.py``), so the rights of the member
+apply, and every writing tool answers a plan unless the assistant passes ``dry_run=false``.
 
 As in ``tools.py`` the docstring of each tool is its description for the assistant and has no
 ``:param`` lines; the parameters are described in the ``Field`` of each argument.
@@ -34,12 +35,14 @@ from tutti.modules.mitglieder.honours_api import (
     CeremonyYear,
     HonourIn,
     HonourPatch,
+    HonourSettingsPatch,
     PersonHonourPatch,
 )
 
 BASE = "/register"
 CATALOGUE = f"{BASE}/honour-catalog"
 DUE = f"{BASE}/honours"
+SETTINGS = f"{BASE}/honour-settings"
 HonourArg = Annotated[
     str, Field(description="UUID of the honour, or its name as list_register_honours shows it")
 ]
@@ -135,10 +138,13 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
     @server.tool(annotations=READ)
     async def list_register_honours(ctx: Context, group: GroupArg = None) -> Any:
         """List the catalogue of honours of the member records (needs mitglieder.lesen): name,
-        issuer (verband, verein, kreis), the rule (basis active_years, member_years,
-        function_years, supporting_years, total_years or none, and the years), an optional
-        function, min_active_years, max_years_after_end, whether it is archived and how many
-        people hold it. The catalogue belongs to the club."""
+        issuer (verband, verein, kreis), the rule (basis active_years, member_years, function_years,
+        supporting_years, total_years, conditions or none, and the years), the conditions
+        (member_years and office_years, one is enough), offices (the functions that count for
+        function_years, empty for any, or for the office_years of the conditions),
+        grants_honorary (the honour is the honorary membership), min_active_years,
+        max_years_after_end, own_club_only (the time in another club does not count), whether it is
+        archived and how many people hold it. The catalogue belongs to the club."""
         rows = await catalogue(ctx, group)
         return {"count": len(rows), "honours": rows}
 
@@ -148,13 +154,18 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
     ) -> dict[str, Any]:
         """Add an honour to the catalogue (needs mitglieder.einrichten). basis is active_years
         (years with a status that counts for honours), member_years (all years of membership),
-        function_years (years in a function, function_value_id optional), supporting_years (years
-        as a supporting or honorary member), total_years (active and supporting years together,
-        min_active_years says how many of them must be active) or none (no rule, never falls due);
-        years is required with a rule. supporting_years and total_years are only for people who
-        are not active at the end of the year. max_years_after_end leaves out people whose counted
-        time ended more years ago. 409 for a name that exists. With dry_run=true
-        (default) it only shows what would be created."""
+        function_years (years in the functions of office_value_ids together, functions held at once
+        count once, any function when empty; function_value_id names a single one), supporting_years
+        (years as a supporting or honorary member), total_years (active and supporting years
+        together, min_active_years says how many of them must be active), conditions (one of up to
+        five conditions is enough: member_years and optional office_years, counted in the functions
+        of office_value_ids) or none (no rule, never falls due); years is required with a rule and
+        stays empty with conditions. grants_honorary marks the honorary membership. supporting_years
+        and total_years are only for people who are not active at the end of the year.
+        max_years_after_end leaves out people whose counted time ended more years ago. own_club_only
+        leaves out statuses that stand for the time in another club (other_club of the value list),
+        not with function_years. 409 for a name that exists. With dry_run=true (default) it only
+        shows what would be created."""
         body = data.model_dump(mode="json", by_alias=True)
         if dry_run:
             same = [
@@ -193,13 +204,36 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change an honour of the catalogue, also archive it with archived=true (needs
-        mitglieder.einrichten). Fields left out stay; people who hold it keep it. With dry_run=true
-        (default) it only names the honour and the change."""
+        mitglieder.einrichten). Fields left out stay; people who hold it keep it. office_value_ids
+        replaces all functions the rule counts (an empty list: any function counts again),
+        function_value_id puts a single one in their place.
+        With dry_run=true (default) it only names the honour and the change."""
         found = pick_honour(await catalogue(ctx, group), honour)
         body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if dry_run:
             return plan(honour={k: found[k] for k in ("id", "name")}, would_change=body)
         return done(honour=await call(ctx, group, "PATCH", f"{CATALOGUE}/{found['id']}", body=body))
+
+    @server.tool(annotations=READ)
+    async def get_register_honour_settings(ctx: Context, group: GroupArg = None) -> Any:
+        """Read the rules of the club for all honours (needs mitglieder.lesen):
+        active_covers_supporting (an awarded honour for active years stands for the steps for
+        supporting years and the whole membership of the same issuer up to the same years) and
+        honorary_ends_club_honours (honorary members get no further honours of the issuer verein,
+        those of verband and kreis still fall due)."""
+        return await call(ctx, group, "GET", SETTINGS)
+
+    @server.tool(annotations=WRITE)
+    async def update_register_honour_settings(
+        ctx: Context, data: HonourSettingsPatch, group: GroupArg = None, dry_run: DryRunArg = True
+    ) -> dict[str, Any]:
+        """Change the rules of the club for all honours (needs mitglieder.einrichten), see
+        get_register_honour_settings. Fields left out stay; honours that are awarded or planned
+        stay too. With dry_run=true (default) it only shows the settings and the change."""
+        body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)
+        if dry_run:
+            return plan(settings=await call(ctx, group, "GET", SETTINGS), would_change=body)
+        return done(settings=await call(ctx, group, "PATCH", SETTINGS, body=body))
 
     @server.tool(annotations=DELETE)
     async def delete_register_honour(
@@ -352,9 +386,14 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
         31 December of the year; a person reaches an honour when the years its rule counts are
         full calendar years (joining on 1 January 2017 makes 10 years at the end of 2026).
         Honours already awarded or planned are not listed again, a lower step is left out when a
-        higher one of the same series was awarded, people who died or want no further honours
+        higher one of the same series was awarded, honorary members are left out of an honour with
+        grants_honorary, people who died or want no further honours
         (no_honours of the person) are never due. Of the rules
-        supporting_years and total_years only the highest step reached is listed. With
+        supporting_years and total_years only the highest step reached is listed. The rules of the
+        club (get_register_honour_settings) can take out more; honorary_member=true marks a
+        planned honour of the club for somebody who gets none any more. For an honour with
+        conditions the entry names the condition met and office_years_exact, for one with
+        function_years function_names tells which functions the years come from. With
         incomplete=true the years are a minimum because a period has no known start; whoever
         reaches the years only with such a period is missing. Also lists the honours planned for
         that year. The order list as CSV is a download and not available through the assistant."""
@@ -436,6 +475,57 @@ def register_register_honour_tools(server: MCPServer, call: CallApi, require: Re
             ctx, group, "POST", f"{DUE}/unplan", body={"entry_ids": [e["id"] for e in entries]}
         )
         return done(unplanned=entries)
+
+    @server.tool(annotations=READ)
+    async def list_open_honorary_members(ctx: Context, group: GroupArg = None) -> Any:
+        """List who has the honour of the honorary membership (planned or awarded) and not the
+        status yet (needs mitglieder.lesen), with the statuses that run today and whether each
+        ends by default, and the statuses of the club for honorary members (values). Tutti never
+        enters the status by itself: enter_honorary_status does, once the club has decided."""
+        return await call(ctx, group, "GET", f"{DUE}/honorary")
+
+    @server.tool(annotations=WRITE)
+    async def enter_honorary_status(
+        ctx: Context,
+        person: PersonArg,
+        honour: HonourArg,
+        on: Annotated[
+            date | None, Field(description="First day as an honorary member, today when left out")
+        ] = None,
+        value_id: Annotated[
+            uuid.UUID | None,
+            Field(description="One of values, the first one when left out"),
+        ] = None,
+        end_period_ids: Annotated[
+            list[uuid.UUID] | None,
+            Field(
+                max_length=50,
+                description="Status periods that end the day before; left out the supporting ones "
+                "end and an active one runs on, an empty list ends none",
+            ),
+        ] = None,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Make a person an honorary member after the club has decided it (needs
+        mitglieder.bearbeiten): starts the status on a day and ends the supporting status the day
+        before, an active one runs on unless end_period_ids says otherwise. The person must have
+        the honour with grants_honorary (list_open_honorary_members). 409 for somebody who is an
+        honorary member already. With dry_run=true (default) it shows the new status and what
+        ends, show both to the user before writing."""
+        pid, entry = await entry_of(ctx, group, person, honour)
+        body: dict[str, Any] = {}
+        if on is not None:
+            body["on"] = on.isoformat()
+        if value_id is not None:
+            body["value_id"] = str(value_id)
+        if end_period_ids is not None:
+            body["end_period_ids"] = [str(each) for each in end_period_ids]
+        path = f"{PEOPLE}/{pid}/honours/{entry['id']}/honorary-status"
+        if dry_run:
+            outcome = await call(ctx, group, "POST", path, {"dry_run": True}, body=body)
+            return plan(person_id=pid, honour=entry["honour_name"], would_enter=outcome)
+        return done(person_id=pid, result=await call(ctx, group, "POST", path, body=body))
 
     @server.tool(annotations=WRITE)
     async def submit_register_honours_topic(

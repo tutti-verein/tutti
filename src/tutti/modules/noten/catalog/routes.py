@@ -62,6 +62,8 @@ from tutti.modules.noten.catalog.service import (
     suggest_pieces,
 )
 from tutti.modules.noten.loans import LEND
+from tutti.modules.noten.part_requests.routes import piece_context
+from tutti.modules.noten.part_requests.service import own_parts, part_options
 from tutti.modules.noten.scores.lineup import (
     LineupError,
     LineupInput,
@@ -449,6 +451,11 @@ def score_set_detail(
             "today": today(),
             "short_code": code,
             "short_url": link_url(request.app.state.settings, code) if code else None,
+            # Printed parts (#1467): the Notenwart types whose they are, so only the parts count
+            "request_options": part_options(
+                score_set, own_parts(ctx.membership) if ctx.is_member and not ctx.can(WRITE) else []
+            ),
+            **piece_context(ctx, db, [score_set.id]),
         },
     )
 

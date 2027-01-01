@@ -4,8 +4,9 @@
 What the app keeps offline gets the next number of ``accounts.accounting_change_seq`` when it is
 added or changed. The lines and the receipts of an entry are delivered with it, so a change of them
 renumbers the entry, likewise the lines of a proposal, and the budget and the opening balances of a
-fiscal year (#1064). Raising the counter locks the row of the
-account until the commit, so changes commit in number order.
+fiscal year (#1064). A receipt is delivered with whether it still waits for an entry, so it gets a
+number as well when something starts or stops using it (``DOCUMENT_USERS``, #1461). Raising the
+counter locks the row of the account until the commit, so changes commit in number order.
 
 What the sync delivers (``SYNC_KINDS``, #706) leaves an ``AccountingSyncDeletion`` with a number of
 its own when it is deleted. Where the database empties a reference to a deleted object by itself
@@ -15,12 +16,14 @@ statements fire no events. Importing this module registers them.
 """
 
 import uuid
+from collections.abc import Iterable
 
-from sqlalchemy import Connection, event, insert, select, update
+from sqlalchemy import Connection, event, insert, inspect, select, update
 
 from tutti.change_seq import has_changes
 from tutti.models import (
     Account,
+    AccountingBankImport,
     AccountingBooks,
     AccountingBudgetLine,
     AccountingCostCenter,
@@ -95,6 +98,13 @@ EMPTIED = {
     AccountingMoneyAccount: (AccountingProposal, "money_account_id"),
     AccountingEntry: (AccountingProposal, "entry_id"),
 }
+# Classes whose ``document_id`` names a receipt that then waits for no entry any more
+DOCUMENT_USERS = (
+    AccountingEntryDocument,
+    AccountingBankImport,
+    AccountingProposal,
+    AccountingDonation,
+)
 
 
 def next_change(connection: Connection, books_id: uuid.UUID) -> int | None:
@@ -130,6 +140,57 @@ def _mark(connection: Connection, model: type, row_id: uuid.UUID, books_id: uuid
     """
     seq = next_change(connection, books_id)
     connection.execute(update(model).where(model.id == row_id).values(change_seq=seq))
+
+
+def _mark_documents(connection: Connection, books_id: uuid.UUID, ids: Iterable) -> None:
+    """Numbers receipts whose use changed; the receipt itself did not, so its time stays.
+
+    :param connection: Connection of the flush.
+    :param books_id: Their books.
+    :param ids: Their ids, ``None`` among them is skipped.
+    """
+    document = AccountingDocument
+    for document_id in sorted({each for each in ids if each is not None}):
+        seq = next_change(connection, books_id)
+        connection.execute(
+            update(document)
+            .where(document.id == document_id)
+            .values(change_seq=seq, updated_at=document.updated_at)
+        )
+
+
+def _document_used(mapper, connection, target) -> None:  # noqa: ANN001
+    """Numbers the receipt something new or changed names, and the one it named before.
+
+    :param mapper: Mapper of its class.
+    :param connection: Connection of the flush.
+    :param target: One of ``DOCUMENT_USERS``.
+    """
+    history = inspect(target).attrs.document_id.history
+    if history.has_changes():
+        _mark_documents(connection, target.books_id, [*history.added, *history.deleted])
+
+
+def _document_released(mapper, connection, target) -> None:  # noqa: ANN001
+    """Numbers the receipt a deleted object named.
+
+    :param mapper: Mapper of its class.
+    :param connection: Connection of the flush.
+    :param target: One of ``DOCUMENT_USERS``.
+    """
+    _mark_documents(connection, target.books_id, [target.document_id])
+
+
+def _entry_going(mapper, connection, target) -> None:  # noqa: ANN001
+    """Numbers the receipts of an entry before the database drops its links with it.
+
+    :param mapper: Mapper of the entry.
+    :param connection: Connection of the flush.
+    :param target: The entry.
+    """
+    link = AccountingEntryDocument
+    ids = connection.scalars(select(link.document_id).where(link.entry_id == target.id))
+    _mark_documents(connection, target.books_id, ids.all())
 
 
 def _inserting(mapper, connection, target) -> None:  # noqa: ANN001
@@ -222,3 +283,8 @@ for _model in SYNC_KINDS.values():
     event.listen(_model, "after_delete", _deleted)
 for _model in EMPTIED:
     event.listen(_model, "before_delete", _emptying)
+for _model in DOCUMENT_USERS:
+    event.listen(_model, "after_insert", _document_used)
+    event.listen(_model, "after_update", _document_used)
+    event.listen(_model, "after_delete", _document_released)
+event.listen(AccountingEntry, "before_delete", _entry_going)

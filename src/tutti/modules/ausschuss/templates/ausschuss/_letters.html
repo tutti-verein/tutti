@@ -1,0 +1,13 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts the pages of the letters share (#1433).
+
+   placeholder_help: what may stand in braces in a text. ``placeholders`` maps the name to its meaning. #}
+{% macro placeholder_help(placeholders) %}
+<details class="nw-more-filters">
+  <summary>{{ _("Platzhalter im Text") }}</summary>
+  <p class="form-text mt-2">{{ _("Tutti ersetzt diese Wörter in geschweiften Klammern. Name, Tag und Ort kommen aus dem Projekt, der Verein und die Ansprechperson aus jedem Empfänger.") }}</p>
+  <ul class="list-unstyled mb-0">
+    {% for name, meaning in placeholders.items() %}<li class="mb-1"><code>{{ "{" ~ name ~ "}" }}</code> {{ meaning }}</li>{% endfor %}
+  </ul>
+</details>
+{% endmacro %}

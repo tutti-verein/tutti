@@ -18,9 +18,11 @@ from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, Overvi
 from tutti.modules.inventar.access import ISSUE, OWN, READ, SHARE, WRITE
 from tutti.modules.inventar.accounting import ITEM_PURCHASES, REPAIRS
 from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
+from tutti.modules.inventar.history_objects import find_shares
 from tutti.modules.inventar.links import LINK_KIND
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.mine import HOME_BLOCKS, MINE_PATH, personal_tiles
+from tutti.modules.inventar.recorded import RECORDED, RECORDED_KINDS
 from tutti.modules.inventar.retire_reason import missing_reason_text, shown_reason
 from tutti.modules.inventar.sharing import (
     check_group_leaves,
@@ -184,8 +186,11 @@ MODULE = ModuleSpec(
             },
             # Level and scope are stored as keys, the page names them (#586)
             present=present_share_event,
+            find_objects=find_shares,
         ),
+        *RECORDED_KINDS,
     ),
+    recorded=RECORDED,
     read_permission=READ,
     # Partner groups first take back what they have issued (#1110)
     check_disable=check_module_off,

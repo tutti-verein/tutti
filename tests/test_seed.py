@@ -1293,6 +1293,37 @@ def test_seed_distributes_tasks_with_notes_for_my_tasks(
     assert all(note.actor_name for note in notes)
 
 
+def test_seed_fills_the_change_log(db_session: Session, settings: Settings) -> None:
+    """The newest entries of each group name people and all origins, one object is gone (#1458)."""
+    from tutti.models.history import EventOrigin
+
+    for slug, title in (("beispielstadt", "Marsch, doppelt erfasst"), ("exampleton", "March, ")):
+        group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+        newest = db_session.scalars(
+            select(ObjectEvent)
+            .where(ObjectEvent.group_id == group.id)
+            .order_by(ObjectEvent.seq.desc())
+            .limit(5)
+        ).all()
+        assert {event.origin for event in newest} == set(EventOrigin)
+        assert all(event.actor_name for event in newest)
+        gone = next(event for event in newest if event.event == "deleted")
+        assert gone.data["title"].startswith(title)
+        assert db_session.scalars(
+            select(ObjectEvent).where(
+                ObjectEvent.group_id == group.id,
+                ObjectEvent.kind == "gruppe.settings",
+                ObjectEvent.origin == EventOrigin.WEB,
+            )
+        ).one().data["changes"] == {
+            "values": [[], ["Vitrine" if slug == "beispielstadt" else "Display cabinet"]]
+        }
+        older = select(ObjectEvent).where(
+            ObjectEvent.group_id == group.id, ObjectEvent.origin.is_(None)
+        )
+        assert db_session.scalars(older.limit(1)).first() is not None
+
+
 def test_seed_shows_milestones_in_every_state(db_session: Session, settings: Settings) -> None:
     """This year's festival has milestones in every state, a chain and a date hint (#445)."""
     from tutti.models import PlanningProject
@@ -3094,6 +3125,49 @@ def test_seed_has_consents_and_one_open_change_notice(db_session: Session, seede
     assert db_session.get(RegisterPerson, notice.person_id).user_id == notice.changed_by_id
 
 
+def test_seed_has_printed_parts_in_every_state(db_session: Session, seeded: int) -> None:
+    """Every demo group has "Fehlende Noten"; the login of the demo waits for parts (#1467)."""
+    from tutti.modules.noten.part_requests import service
+
+    for group in all_groups(db_session):
+        found, total = service.list_requests(db_session, group, which=service.PartRequestFilter.ALL)
+        assert total == 8 and {each.status for each in found} == set(service.PartRequestStatus)
+        assert {each.reason for each in found} == set(service.PartRequestReason)
+        assert {each.membership is None for each in found} == {True, False}
+        assert [each for each in found if each.score_set is None]
+        printable = [each for each in found if service.matching_files(each)]
+        assert len(printable) >= 3
+        first = db_session.scalar(
+            select(Membership)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.group_id == group.id, User.oidc_subject == f"seed:{group.slug}:0")
+        )
+        own, _total = service.own_requests(db_session, first, pending=True)
+        assert [each.status.value for each in own] == ["ready", "open"]
+
+
+def test_seed_has_lists_the_club_made_itself(db_session: Session, seeded: int) -> None:
+    """The demo club has own lists that fill, and one whose field is gone (#1439)."""
+    from tutti.modules.mitglieder.own_list_table import build_table
+    from tutti.modules.mitglieder.own_lists import ListViewer, all_lists
+
+    account = default_account(db_session)
+    viewer = ListViewer(restricted=True, fees=True)
+    tables = {
+        own.name: build_table(db_session, own, viewer) for own in all_lists(db_session, account.id)
+    }
+    assert set(tables) == {
+        "Jugend bis 26",
+        "Lehrgang D1",
+        "Teilnehmerliste mit Unterschrift",
+        "Uniformgrößen",
+    }
+    gone = tables.pop("Lehrgang D1")
+    assert gone.missing and not gone.rows
+    assert all(table.rows and not table.missing for table in tables.values())
+    assert tables["Teilnehmerliste mit Unterschrift"].groups
+
+
 def test_seed_has_custom_fields_with_values_and_photos(
     db_session: Session, seeded: int, settings: Settings
 ) -> None:
@@ -3187,12 +3261,16 @@ def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
     from tutti.clock import today
     from tutti.models import (
         HonourBasis,
+        HonourIssuer,
         HonourState,
         RegisterHonour,
         RegisterPerson,
         RegisterPersonHonour,
+        RegisterStatusPeriod,
+        RegisterValue,
     )
-    from tutti.modules.mitglieder.honours import due_entries
+    from tutti.modules.mitglieder.honorary import open_memberships
+    from tutti.modules.mitglieder.honours import due_entries, due_honours
 
     account = default_account(db_session)
     year = today().year
@@ -3204,7 +3282,7 @@ def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
         select(RegisterPersonHonour).where(RegisterPersonHonour.account_id == account.id)
     ).all()
 
-    assert len(catalogue) == 9
+    assert len(catalogue) == 12
     assert {e.state for e in entries} == {HonourState.AWARDED, HonourState.PLANNED}
     assert {e.year for e in entries if e.state == HonourState.PLANNED} == {year}
     listed = {entry.honour.basis for entry in due_entries(db_session, account.id, year)}
@@ -3215,6 +3293,34 @@ def test_seed_has_a_honours_catalogue_with_awarded_planned_and_due_honours(
     )
     assert db_session.scalars(unwilling).one().last_name == "Engel"
     assert due_entries(db_session, account.id, year + 1)
+    # Years on the board in different functions count together (#1454)
+    board = [
+        entry.functions
+        for entry in due_entries(db_session, account.id, year)
+        if entry.honour.basis == HonourBasis.FUNCTION_YEARS
+    ]
+    assert any(len(functions) > 1 for functions in board)
+    # A planned honour of the club for somebody who is an honorary member by now (#1442)
+    assert len(due_honours(db_session, account.id, year).settled) == 1
+    # Somebody may become an honorary member, somebody has the honour without the status (#1441)
+    assert HonourBasis.CONDITIONS in listed
+    waiting = open_memberships(db_session, account.id, today())
+    assert [each.entry.entry.state for each in waiting] == [HonourState.AWARDED]
+    # Somebody was in another club before and is due for the association only (#1440)
+    former = db_session.scalars(
+        select(RegisterStatusPeriod.person_id)
+        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+        .where(RegisterValue.account_id == account.id, RegisterValue.other_club)
+    ).one()
+    reached = {
+        entry.honour.issuer
+        for later in range(year - 1, year + 2)
+        for entry in due_entries(db_session, account.id, later)
+        if entry.person.id == former and entry.honour.basis == HonourBasis.ACTIVE_YEARS
+    }
+    issuers = {honour.id: honour.issuer for honour in catalogue}
+    held = {issuers[entry.honour_id] for entry in entries if entry.person_id == former}
+    assert reached | held == {HonourIssuer.ASSOCIATION}
 
 
 def test_seed_has_fee_kinds_fees_and_bank_data_and_stores_ibans_only_with_a_key(
@@ -3330,11 +3436,15 @@ def test_seed_register_start_page_has_a_birthday_and_a_mandate(
 ) -> None:
     """The start page of the demo club lists a birthday and an expiring mandate (#725)."""
     from tutti.clock import today
+    from tutti.modules.mitglieder.lists import ROUND_BIRTHDAYS, build_list
+    from tutti.modules.mitglieder.people import PeopleFilter
     from tutti.modules.mitglieder.start import mandates_expiring, occasions
     from tutti.modules.mitglieder.stats import counts
 
     account = default_account(db_session)
     assert any(row.birthday for row in occasions(db_session, account.id, today()))
+    # The list of the round birthdays of this year is not empty (#1438)
+    assert build_list(db_session, account.id, ROUND_BIRTHDAYS, PeopleFilter(sort="name")).rows
     assert mandates_expiring(db_session, account.id, today())
     group = db_session.scalars(select(Group).where(Group.account_id == account.id)).first()
     figures = counts(db_session, group)

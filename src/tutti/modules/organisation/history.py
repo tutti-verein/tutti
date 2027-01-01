@@ -13,10 +13,11 @@ from functools import partial
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.history.found import named_in_group
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import history_kind_for
 from tutti.i18n import _l
-from tutti.models import PlanningProject, PlanningTask
+from tutti.models import PlanningCashRegister, PlanningProject, PlanningTask
 from tutti.modules.organisation.access import CASH, HELPERS, WRITE
 from tutti.modules.organisation.cash_figures import (
     CASH_EVENTS,
@@ -32,6 +33,11 @@ from tutti.modules.organisation.drink_figures import (
     present_drinks,
 )
 from tutti.modules.organisation.helpers import REQUEST_EVENTS, REQUEST_FIELDS, REQUEST_KIND
+from tutti.modules.organisation.history_objects import (
+    find_projects,
+    find_requests,
+    find_tasks,
+)
 from tutti.modules.organisation.history_text import (
     KnownNames,
     known_names,
@@ -58,6 +64,7 @@ PROJECT_HISTORY_KIND = HistoryKind(
     # Without the names of the project; the page adds them (``project_history_kind``)
     change_text=partial(project_change, KnownNames()),
     change_events=frozenset({"updated", "status"}),
+    find_objects=find_projects,
 )
 TASK_HISTORY_KIND = HistoryKind(
     TASK_KIND,
@@ -68,6 +75,7 @@ TASK_HISTORY_KIND = HistoryKind(
     fields=TASK_FIELDS,
     change_text=partial(task_change, KnownNames()),
     change_events=frozenset({"updated", "status", "assigned", "rescheduled"}),
+    find_objects=find_tasks,
 )
 # Requests of helpers (#542): who changed an answer when. Reading and correcting need the right
 # for the card index, the history holds no names but belongs to it
@@ -80,6 +88,7 @@ REQUEST_HISTORY_KIND = HistoryKind(
     fields=REQUEST_FIELDS,
     change_text=request_change,
     change_events=frozenset({"updated", "status"}),
+    find_objects=find_requests,
 )
 # Cash registers of events (#698): money, so only for those who see all of them
 CASH_HISTORY_KIND = HistoryKind(
@@ -91,6 +100,7 @@ CASH_HISTORY_KIND = HistoryKind(
     fields=CASH_FIELDS,
     amounts=frozenset({"amount", "income"}),
     present=present_event,
+    find_objects=named_in_group(PlanningCashRegister.name, "/organisation/cash-registers/{}"),
 )
 # Drinks of an event (#1005), one history per project with the id of the project
 DRINKS_HISTORY_KIND = HistoryKind(
@@ -103,6 +113,7 @@ DRINKS_HISTORY_KIND = HistoryKind(
     amounts=DRINK_AMOUNTS,
     present=present_drinks,
     core_events=("correction",),
+    find_objects=named_in_group(PlanningProject.name, "/organisation/projects/{}/drinks"),
 )
 
 

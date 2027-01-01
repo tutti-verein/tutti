@@ -31,8 +31,12 @@ from tutti.models import (
     RegisterFieldValue,
     RegisterFunctionPeriod,
     RegisterHonour,
+    RegisterHonourCondition,
+    RegisterHonourOffice,
     RegisterInstrument,
     RegisterMandate,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -56,7 +60,11 @@ IBAN = "iban"
 MODELS: tuple[type, ...] = (
     RegisterValue,
     RegisterField,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterHonour,
+    RegisterHonourCondition,
+    RegisterHonourOffice,
     RegisterFeeKind,
     RegisterSettings,
     RegisterCreditor,
@@ -115,7 +123,11 @@ VALUE_KINDS: dict[tuple[type, str], ValueKind] = {
     (RegisterRelation, "kind_value_id"): ValueKind.RELATION,
     (RegisterPersonQualification, "kind_value_id"): ValueKind.QUALIFICATION,
     (RegisterHonour, "function_value_id"): ValueKind.FUNCTION,
+    (RegisterHonourOffice, "value_id"): ValueKind.FUNCTION,
     (RegisterFeeKind, "suggest_status_id"): ValueKind.STATUS,
+    (RegisterOwnList, "status_id"): ValueKind.STATUS,
+    (RegisterOwnList, "area_id"): ValueKind.AREA,
+    (RegisterOwnList, "function_id"): ValueKind.FUNCTION,
 }
 
 # Folder of the files by table, the one of the table export, so the archive holds a file once

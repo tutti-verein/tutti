@@ -120,7 +120,11 @@ def test_a_new_club_starts_with_the_usual_qualifications(env: Env) -> None:
 
 def test_a_club_keeps_its_own_qualifications(env: Env) -> None:
     """A filled list stays as it is when the defaults are looked after again (#1400)."""
-    listed = select(RegisterValue).where(RegisterValue.kind == ValueKind.QUALIFICATION)
+    # Only of this club, another test of the worker may have left one with a list of its own
+    listed = select(RegisterValue).where(
+        RegisterValue.kind == ValueKind.QUALIFICATION,
+        RegisterValue.account_id == env.group.account_id,
+    )
     badge, *others = env.db.scalars(listed.order_by(RegisterValue.position)).all()
     badge.name = "Leistungsabzeichen D1 (Junior)"
     for value in others:

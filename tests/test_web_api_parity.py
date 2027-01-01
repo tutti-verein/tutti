@@ -94,6 +94,9 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/accounting/documents/{accounting_document_id}/delete": "DELETE /accounting/documents/{accounting_document_id}",  # noqa: E501
     "POST /g/{slug}/accounting/documents/{accounting_document_id}/history": "POST /accounting/documents/{accounting_document_id}/events",  # noqa: E501
     "POST /g/{slug}/accounting/setup": "PATCH /accounting/setup/settings",
+    "POST /g/{slug}/accounting/setup/expense-sheet": "PATCH /accounting/setup/settings",
+    "POST /g/{slug}/register/joining-forms/{books_id}": "PATCH /register/joining-forms/{books_id}",
+    "POST /g/{slug}/register/joining-forms/{books_id}/reset": "PATCH /register/joining-forms/{books_id}",  # noqa: E501
     "POST /g/{slug}/accounting/setup/vat-periods": "POST /accounting/setup/vat-periods",
     "POST /g/{slug}/accounting/setup/vat-periods/{vat_period_id}/delete": "DELETE /accounting/setup/vat-periods/{vat_period_id}",  # noqa: E501
     "POST /g/{slug}/accounting/setup/proposal-accounts": "PATCH /accounting/setup/proposal-accounts",  # noqa: E501
@@ -263,6 +266,25 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/profile/calendar/delete": "DELETE /me/calendar",
     "POST /g/{slug}/profile/calendar/kinds": "PUT /me/calendar/kinds",
     "POST /g/{slug}/profile/calendar/link": "POST /me/calendar",
+    # The shared address book (#1435)
+    "POST /g/{slug}/addresses": "POST /addresses",
+    "POST /g/{slug}/addresses/{address_id}": "PATCH /addresses/{address_id}",
+    "POST /g/{slug}/addresses/{address_id}/delete": "DELETE /addresses/{address_id}",
+    # Letters of the committee (#1433); the recipients are one list of the letter in the API
+    "POST /g/{slug}/committee/letter-templates": "POST /committee/letter-templates",
+    "POST /g/{slug}/committee/letter-templates/settings": "PUT /committee/letter-settings",
+    "POST /g/{slug}/committee/letter-templates/{letter_template_id}": "PATCH /committee/letter-templates/{letter_template_id}",  # noqa: E501
+    "POST /g/{slug}/committee/letter-templates/{letter_template_id}/delete": "DELETE /committee/letter-templates/{letter_template_id}",  # noqa: E501
+    "POST /g/{slug}/committee/letters": "POST /committee/letters",
+    "POST /g/{slug}/committee/letters/{letter_id}/copy": "POST /committee/letters/{letter_id}/copy",
+    "POST /g/{slug}/committee/letters/{letter_id}/delete": "DELETE /committee/letters/{letter_id}",
+    "POST /g/{slug}/committee/letters/{letter_id}/edit": "PATCH /committee/letters/{letter_id}",
+    "POST /g/{slug}/committee/letters/{letter_id}/history": "POST /committee/letters/{letter_id}/events",  # noqa: E501
+    "POST /g/{slug}/committee/letters/{letter_id}/mark-sent": "POST /committee/letters/{letter_id}/mark-sent",  # noqa: E501
+    "POST /g/{slug}/committee/letters/{letter_id}/recipients": "PATCH /committee/letters/{letter_id}",  # noqa: E501
+    "POST /g/{slug}/committee/letters/{letter_id}/recipients/from-book": "PATCH /committee/letters/{letter_id}",  # noqa: E501
+    "POST /g/{slug}/committee/letters/{letter_id}/recipients/{recipient_id}": "PATCH /committee/letters/{letter_id}",  # noqa: E501
+    "POST /g/{slug}/committee/letters/{letter_id}/recipients/{recipient_id}/delete": "PATCH /committee/letters/{letter_id}",  # noqa: E501
     "POST /g/{slug}/committee/appointments": "POST /committee/appointments",
     "POST /g/{slug}/committee/appointments/{appointment_id}": "PATCH /committee/appointments/{appointment_id}",  # noqa: E501
     "POST /g/{slug}/committee/appointments/{appointment_id}/delete": "DELETE /committee/appointments/{appointment_id}",  # noqa: E501
@@ -327,6 +349,8 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/committee/meetings/{meeting_id}/minutes/items/{committee_item_id}": "PATCH /committee/items/{committee_item_id}",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/minutes/status": "POST /committee/meetings/{meeting_id}/status",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/reinstate": "POST /committee/meetings/{meeting_id}/reinstate",  # noqa: E501
+    "POST /g/{slug}/committee/meetings/{meeting_id}/rules": "PATCH /committee/meetings/{meeting_id}",  # noqa: E501
+    "POST /g/{slug}/committee/meetings/{meeting_id}/rules/template": "PATCH /committee/meetings/{meeting_id}",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/sections": "POST /committee/meetings/{meeting_id}/sections",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/sections/delete": "DELETE /committee/meetings/{meeting_id}/sections/{section_id}",  # noqa: E501
     "POST /g/{slug}/committee/meetings/{meeting_id}/reschedule": "PATCH /committee/meetings/{meeting_id}",  # noqa: E501
@@ -579,6 +603,13 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/scores/{score_set_id}/lineup": "PUT /scores/{score_set_id}/lineup",
     "POST /g/{slug}/scores/{score_set_id}/lineup/from-files": "POST /scores/{score_set_id}/lineup/from-files",  # noqa: E501
     "POST /g/{slug}/scores/{score_set_id}/lineup/{instrument_id}/delete": "PUT /scores/{score_set_id}/lineup",  # noqa: E501
+    # Printed parts (#1467)
+    "POST /g/{slug}/part-requests": "POST /part-requests",
+    "POST /g/{slug}/part-requests/mine": "POST /part-requests/mine",
+    "POST /g/{slug}/part-requests/mine/{request_id}/withdraw": "DELETE /part-requests/mine/{request_id}",  # noqa: E501
+    "POST /g/{slug}/part-requests/status": "POST /part-requests/status",
+    "POST /g/{slug}/part-requests/print": "GET /part-requests/print.pdf",
+    "POST /g/{slug}/part-requests/{request_id}/delete": "DELETE /part-requests/{request_id}",
     "POST /g/{slug}/scores/{score_set_id}/receipt": "PUT /scores/{score_set_id}/receipt",
     "POST /g/{slug}/scores/{score_set_id}/receipt/delete": "DELETE /scores/{score_set_id}/receipt",
     "POST /g/{slug}/setlists": "POST /setlists",
@@ -605,6 +636,10 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/import/photos": "POST /register/import/photos",
     "POST /g/{slug}/register/import/history": "POST /register/import/history/analyze",
     "POST /g/{slug}/register/import/history/confirm": "POST /register/import/history/apply",
+    "POST /g/{slug}/register/lists/own": "POST /register/own-lists",
+    "POST /g/{slug}/register/lists/own/{own_list_id}/edit": "PATCH /register/own-lists/{own_list_id}",  # noqa: E501
+    "POST /g/{slug}/register/lists/own/{own_list_id}/copy": "POST /register/own-lists/{own_list_id}/copy",  # noqa: E501
+    "POST /g/{slug}/register/lists/own/{own_list_id}/delete": "DELETE /register/own-lists/{own_list_id}",  # noqa: E501
     "POST /g/{slug}/register/fields": "POST /register/fields",
     "POST /g/{slug}/register/fields/{field_id}": "PATCH /register/fields/{field_id}",
     "POST /g/{slug}/register/fields/{field_id}/delete": "DELETE /register/fields/{field_id}",
@@ -628,6 +663,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/fee-charges/{fee_charge_id}/collect": "PATCH /register/fee-charges/{fee_charge_id}",  # noqa: E501
     "POST /g/{slug}/register/honour-catalog": "POST /register/honour-catalog",
     "POST /g/{slug}/register/honour-catalog/defaults": "POST /register/honour-catalog/defaults",
+    "POST /g/{slug}/register/honour-catalog/settings": "PATCH /register/honour-settings",
     "POST /g/{slug}/register/honour-catalog/{honour_id}": "PATCH /register/honour-catalog/{honour_id}",  # noqa: E501
     "POST /g/{slug}/register/honour-catalog/{honour_id}/delete": "DELETE /register/honour-catalog/{honour_id}",  # noqa: E501
     "POST /g/{slug}/register/honour-catalog/{honour_id}/move": "PUT /register/honour-catalog/order",
@@ -685,6 +721,7 @@ COVERED: dict[str, str] = {
     "POST /g/{slug}/register/people/{person_id}/user/unlink": "DELETE /register/people/{person_id}/user",  # noqa: E501
     "POST /g/{slug}/register/bulk": "POST /register/people/bulk-periods",
     "POST /g/{slug}/register/changes/{notice_id}/done": "POST /register/changes/{notice_id}/done",
+    "POST /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/honorary-status": "POST /register/people/{person_id}/honours/{honour_entry_id}/honorary-status",  # noqa: E501
     "POST /g/{slug}/register/honours/plan": "POST /register/honours/plan",
     "POST /g/{slug}/register/honours/award": "POST /register/honours/award",
     "POST /g/{slug}/register/honours/unplan": "POST /register/honours/unplan",

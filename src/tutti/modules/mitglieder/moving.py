@@ -11,6 +11,7 @@ listener.
 """
 
 import uuid
+from collections.abc import Callable
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -19,9 +20,23 @@ from tutti.change_seq import has_changes
 from tutti.groups.account_lock import has_moved, stay_in_account
 from tutti.groups.accounts import remaining_group
 from tutti.groups.event_handover import hand_over, owners_of
-from tutti.models import Group, ObjectEvent, RegisterField, RegisterPerson, RegisterValue
+from tutti.models import (
+    Group,
+    ObjectEvent,
+    RegisterField,
+    RegisterPerson,
+    RegisterRelation,
+    RegisterValue,
+    User,
+)
 from tutti.modules.mitglieder.access import MODULE_KEY
-from tutti.modules.mitglieder.events import SHEET_PARTS, holders, lock_people
+from tutti.modules.mitglieder.events import (
+    SHEET_PARTS,
+    holders,
+    lock_people,
+    shown_with_picture,
+    wards,
+)
 from tutti.modules.mitglieder.history import PERSON_KIND
 
 
@@ -41,22 +56,26 @@ def group_of_club(db: Session, account_id: uuid.UUID, group: Group) -> Group | N
     return db.get(Group, heir) if heir is not None else None
 
 
-def _lock_numbered(session: Session) -> None:
-    """Locks the stored people that get a new change number in this flush (``events``).
+def lock_people_found(
+    session: Session, find: Callable[[], set[uuid.UUID]], *, deleting: bool = False
+) -> None:
+    """Locks the people a query finds until commit, together and by id.
 
-    Whoever has a changed value or field is read again after the wait: somebody may have got it
-    meanwhile. Then all are given back and locked anew, together and by id.
+    They are looked for again after the wait: somebody may have joined them meanwhile. Then all are
+    given back and locked anew.
 
-    :param session: Session being flushed; the advisory lock of the account is there already.
+    :param session: Session of the transaction, nothing is flushed; the advisory lock of the
+        account is there already.
+    :param find: Reads the ids of the people from the database.
+    :param deleting: Some of them are about to be deleted, which takes a stronger lock.
     """
-    deleting = any(isinstance(row, RegisterPerson) for row in session.deleted)
     connection = session.connection()
-    people = _numbered_people(session)
+    people = find()
     while people:
         # A savepoint of the connection: one of the session would flush
         savepoint = connection.begin_nested()
         lock_people(session, people, deleting=deleting)
-        missing = _numbered_people(session) - people
+        missing = find() - people
         if not missing:
             savepoint.commit()
             return
@@ -66,6 +85,8 @@ def _lock_numbered(session: Session) -> None:
 
 def _numbered_people(session: Session) -> set[uuid.UUID]:
     """Finds the stored people that get a new change number in this flush (``events``).
+
+    Of a relation both people, as the row refers to both and either may be about to be deleted.
 
     :param session: Session being flushed.
     :return: Their ids.
@@ -77,9 +98,16 @@ def _numbered_people(session: Session) -> set[uuid.UUID]:
             found.add(row.id)
         elif isinstance(row, SHEET_PARTS):
             found.add(row.person_id)
+        elif isinstance(row, RegisterRelation):
+            found |= {row.person_a_id, row.person_b_id}
     for row in (*changed, *session.deleted):
         if isinstance(row, RegisterValue | RegisterField):
             found |= holders(session.connection(), row)
+        elif isinstance(row, User):
+            found.update(shown_with_picture(session.connection(), row))
+    for row in session.deleted:
+        if isinstance(row, RegisterPerson):
+            found |= wards(session.connection(), row.id)
     return found - {None}
 
 
@@ -96,10 +124,14 @@ def hold_groups(session: Session, flush_context: object, instances: object) -> N
     accounts = set()
     people = set()
     for row in (*session.new, *session.dirty, *session.deleted):
-        if isinstance(row, RegisterPerson | RegisterValue | RegisterField):
+        if isinstance(row, RegisterPerson | RegisterValue | RegisterField | RegisterRelation):
             accounts.add(row.account_id)
         elif isinstance(row, SHEET_PARTS):
             people.add(row.person_id)
+    with session.no_autoflush:
+        for row in session.dirty:
+            if isinstance(row, User):
+                people.update(shown_with_picture(session.connection(), row))
     entries = [
         row for row in session.new if isinstance(row, ObjectEvent) and row.kind == PERSON_KIND
     ]
@@ -108,6 +140,10 @@ def hold_groups(session: Session, flush_context: object, instances: object) -> N
         account_of = owners_of(session, RegisterPerson, people - {None})
         for account_id in sorted((accounts | set(account_of.values())) - {None}):
             stay_in_account(session, account_id)
-        _lock_numbered(session)
+        lock_people_found(
+            session,
+            lambda: _numbered_people(session),
+            deleting=any(isinstance(row, RegisterPerson) for row in session.deleted),
+        )
         known = [(row, account_of[row.object_id]) for row in entries if row.object_id in account_of]
         hand_over(session, known, MODULE_KEY)

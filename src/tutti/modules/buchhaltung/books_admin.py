@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, delete, exists, false, select
+from sqlalchemy import ColumnElement, delete, exists, false, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
@@ -491,7 +491,19 @@ def _has_fees(db: Session, books_id: uuid.UUID) -> bool:
     for table in FEES:
         # The column, not ``books_id`` of a fee: only that one has an index
         key = getattr(table, "accounting_books_id", None)
-        found = found | exists().where((table.books_id if key is None else key) == books_id)
+        rows = exists().where((table.books_id if key is None else key) == books_id)
+        if table is RegisterCreditor:
+            # A row stays when its last entry is taken back, e.g. the texts of its form (#1429)
+            rows = rows.where(
+                or_(
+                    RegisterCreditor.creditor_id != "",
+                    RegisterCreditor.account_holder != "",
+                    RegisterCreditor.iban_token != "",
+                    RegisterCreditor.honorary_exempt,
+                    RegisterCreditor.joining_form != {},
+                )
+            )
+        found = found | rows
     return bool(db.scalar(select(found)))
 
 

@@ -24,16 +24,20 @@ from starlette.exceptions import HTTPException
 from tutti.access import GroupRenamedError
 from tutti.accounting_sources import watch  # noqa: F401  (registers the session events, #697)
 from tutti.accounting_sources.api import router as api_accounting_status_router
+from tutti.address_book.api import router as api_addresses_router
+from tutti.address_book.routes import router as addresses_router
 from tutti.admin.account_routes import router as account_admin_router
 from tutti.admin.account_routes import stats_router as stats_admin_router
 from tutti.admin.app_routes import router as app_admin_router
 from tutti.admin.catalog_routes import router as catalog_admin_router
+from tutti.admin.change_log_routes import router as change_log_router
 from tutti.admin.group_routes import router as group_admin_router
 from tutti.admin.import_limit import import_limit
 from tutti.admin.quota_routes import router as quota_admin_router
 from tutti.admin.role_routes import router as role_admin_router
 from tutti.api.accounts import router as api_accounts_router
 from tutti.api.app_admin import router as api_app_admin_router
+from tutti.api.change_log import router as api_change_log_router
 from tutti.api.groups import router as api_groups_router
 from tutti.api.idempotency import (
     IdempotencyMiddleware,
@@ -297,6 +301,7 @@ ALL_ROUTERS = [
     # Export of a single module from the administration (#728)
     module_export_router,
     role_admin_router,
+    change_log_router,
     app_admin_router,
     account_admin_router,
     stats_admin_router,
@@ -305,6 +310,8 @@ ALL_ROUTERS = [
     account_router,
     api_router,
     api_groups_router,
+    # The changes of all modules of a group in one list (#1458)
+    api_change_log_router,
     api_accounts_router,
     # Start group and own instruments of the profile (#922)
     api_profile_router,
@@ -330,6 +337,9 @@ ALL_ROUTERS = [
     loan_terms_router,
     shops_router,
     api_shops_router,
+    # The address book the committee and the bookkeeping share (#1435)
+    addresses_router,
+    api_addresses_router,
     api_loan_terms_router,
     api_slip_settings_router,
     links_router,

@@ -326,7 +326,9 @@ def test_data_without_a_history_keep_the_last_group_too(
         switch_modules(db_session, group, ["buchhaltung"])
         create_fiscal_year(db_session, account.id)
     db_session.commit()
-    assert db_session.scalar(select(ObjectEvent.id).where(ObjectEvent.group_id == group.id)) is None
+    # Only that the module was switched on (#1458), nothing of the people or books
+    kinds = db_session.scalars(select(ObjectEvent.kind).where(ObjectEvent.group_id == group.id))
+    assert set(kinds) <= {"gruppe.settings"}
 
     with pytest.raises(AccountError, match="lege zuerst eine weitere an"):
         move_group(db_session, group, club.target)

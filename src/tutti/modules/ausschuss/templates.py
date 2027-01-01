@@ -45,12 +45,13 @@ from tutti.modules.ausschuss.common import (
     text_or_none,
     values_of,
 )
-from tutti.modules.ausschuss.history import TEMPLATE_FIELDS, TEMPLATE_KIND
+from tutti.modules.ausschuss.history import RULE_LABELS, TEMPLATE_FIELDS, TEMPLATE_KIND
 from tutti.modules.ausschuss.loading import rubric_in_group
 from tutti.modules.ausschuss.quorum import (
     Rules,
     apply_rules,
     checked_rules,
+    recorded_rules,
     require_open_quorum,
     rules_of,
 )
@@ -339,15 +340,11 @@ def create_template(db: Session, group: Group, values: TemplateValues) -> Commit
 def recorded_values(template: CommitteeTemplate) -> dict[str, Any]:
     """Reads the fields of a template the history compares.
 
-    The share of the quorum is one entry ``1/2``, so a change reads "1/2 → 2/3" even when only
-    the numerator or only the denominator changed.
-
     :param template: The template.
-    :return: Values by name.
+    :return: Values by name, the rules as ``recorded_rules`` writes them.
     """
-    values = values_of(template, [name for name in TEMPLATE_FIELDS if name != "quorum_share"])
-    values["quorum_share"] = f"{template.quorum_numerator}/{template.quorum_denominator}"
-    return values
+    names = [name for name in TEMPLATE_FIELDS if name not in RULE_LABELS]
+    return {**values_of(template, names), **recorded_rules(template)}
 
 
 def update_template(

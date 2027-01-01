@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from tutti.display_text import shown
 from tutti.forscore.fields import DIFFICULTY
+from tutti.history.found import name_with
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import is_suspended, jsonable, record_event
 from tutti.i18n import _l
@@ -28,6 +29,7 @@ from tutti.links.service import forget_links
 from tutti.loans.service import forget_object
 from tutti.models import Instrument, Piece, ScoreFile, ScoreSet, ScoreSetLineupEntry
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
+from tutti.modules.noten.history_objects import find_score_sets
 from tutti.parts import describe, parts_text
 
 # Fields of the piece that appear in the history, with their German names
@@ -100,6 +102,8 @@ HISTORY_KIND = HistoryKind(
     fields={**PIECE_FIELDS, **SCORE_SET_FIELDS},
     amounts=frozenset({"purchase_cost"}),
     present=present_score_set_event,
+    find_objects=find_score_sets,
+    name_in=name_with("archive_number"),
 )
 
 

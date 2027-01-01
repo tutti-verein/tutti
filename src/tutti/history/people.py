@@ -32,6 +32,27 @@ def known_people(db: Session, group_id: uuid.UUID, *entered: Select) -> frozense
     return frozenset(name for name in db.scalars(union(members, *entered)) if name)
 
 
+def people_by_object(
+    db: Session, group_id: uuid.UUID, object_ids: Collection[uuid.UUID], *entered: Select
+) -> dict[uuid.UUID, frozenset[str]]:
+    """Does the same as ``known_people`` for many objects with two queries (#1458).
+
+    :param db: Database session.
+    :param group_id: Group whose members count.
+    :param object_ids: The objects.
+    :param entered: Queries for the names entered in the objects, two columns each: the id of the
+        object and the name.
+    :return: The names by the id of the object.
+    """
+    members = known_people(db, group_id)
+    names: dict[uuid.UUID, set[str]] = {object_id: set() for object_id in object_ids}
+    if names:
+        for object_id, name in db.execute(union(*entered)).tuples():
+            if name:
+                names[object_id].add(name)
+    return {object_id: members | found for object_id, found in names.items()}
+
+
 def person_words(people: Collection[str]) -> Callable[[object], str]:
     """Makes the words of a person.
 

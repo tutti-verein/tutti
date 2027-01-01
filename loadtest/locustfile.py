@@ -505,6 +505,11 @@ class Musician(WebUser):
         self.page(f"/g/{self.slug}/music", name="/g/[slug]/music")
 
     @task(1)
+    def my_part_requests(self) -> None:
+        """Looks how far the own requests for printed parts are (#1467)."""
+        self.page(f"/g/{self.slug}/part-requests/mine", name="/g/[slug]/part-requests/mine")
+
+    @task(1)
     def folder(self) -> None:
         """Opens "Meine Mappe" of a setlist and sometimes downloads it as one PDF."""
         if not self.group_data["setlists"]:
@@ -613,6 +618,26 @@ class Editor(WebUser):
             headers={"X-CSRF-Token": match.group(1), "HX-Request": "true"},
             name="POST /g/[slug]/admin/imports",
         )
+
+    @task(1)
+    def part_requests(self) -> None:
+        """Works through the printed parts musicians need and prints a few (#1467)."""
+        self.page(f"/g/{self.slug}/part-requests", name="/g/[slug]/part-requests")
+        self.page(
+            f"/g/{self.slug}/part-requests?sort=piece&which=all", name="/g/[slug]/part-requests"
+        )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/part-requests"
+        answer = self.client.get(base, headers=headers, name="/api/v1/g/[slug]/part-requests")
+        rows = answer.json()["items"] if answer.ok else []
+        ids = [row["id"] for row in rows if row["files"]][:10]
+        if ids:
+            self.client.get(
+                f"{base}/print.pdf",
+                params={"request_ids": ids},
+                headers=headers,
+                name="/api/v1/g/[slug]/part-requests/print.pdf",
+            )
 
     @task(1)
     def register_bulk_periods(self) -> None:
@@ -838,6 +863,24 @@ class Editor(WebUser):
             headers=headers,
             name="POST /api/v1/g/[slug]/forscore-sync",
         )
+
+    @task(1)
+    def change_log(self) -> None:
+        """Opens the change log of the group, filters it and reads it through the API (#1458)."""
+        name = "/g/[slug]/admin/change-log"
+        self.page(f"/g/{self.slug}/admin/change-log", name=name)
+        self.page(
+            f"/g/{self.slug}/admin/change-log?module=noten&origin=app&page=2",
+            name=f"{name} (filtered)",
+        )
+        self.page(f"/g/{self.slug}/admin/change-log?event=deleted", name=f"{name} (deleted)")
+        self.client.get(f"/g/{self.slug}/admin/change-log.csv?module=noten", name=f"{name}.csv")
+        if self.token:
+            self.client.get(
+                f"/api/v1/g/{self.slug}/change-log",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name="/api/v1/g/[slug]/change-log",
+            )
 
     @task(1)
     def statistics(self) -> None:
@@ -1539,6 +1582,26 @@ class CommitteeMember(WebUser):
         )
 
     @task(1)
+    def register_own_lists(self) -> None:
+        """Opens one of the lists the club made itself (#1439), as a page and through the API."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/register/own-lists"
+        answer = self.client.get(base, headers=headers, name="/api/v1/g/[slug]/register/own-lists")
+        lists = answer.json() if answer.ok else []
+        if not lists:
+            return
+        chosen = random.choice(lists)["id"]
+        self.page(
+            f"/g/{self.slug}/register/lists/own/{chosen}",
+            name="/g/[slug]/register/lists/own/[list_id]",
+        )
+        self.client.get(
+            f"{base}/{chosen}/table",
+            headers=headers,
+            name="/api/v1/g/[slug]/register/own-lists/[list_id]/table",
+        )
+
+    @task(1)
     def register_sync(self) -> None:
         """Syncs the member records for the app: in full, then the delta by cursor (#726)."""
         self.register_cursor = sync_pages(
@@ -1551,8 +1614,9 @@ class CommitteeMember(WebUser):
 
     @task(1)
     def register_honours(self) -> None:
-        """Opens the page of the honours falling due, reads the same through the API and the
-        honours of the first person, and fetches the order list and the speech notes (#717).
+        """Opens the page of the honours falling due, reads the same through the API with the
+        honorary memberships without a status (#1441) and the honours of the first person, and
+        fetches the order list and the speech notes (#717).
 
         The due list computes the years of every person of the club in a few queries, the PDF
         draws one block per person; nothing is written.
@@ -1562,6 +1626,11 @@ class CommitteeMember(WebUser):
         self.page(f"/g/{self.slug}/register/honours", name="/g/[slug]/register/honours")
         self.client.get(
             f"{base}/honours/due", headers=headers, name="/api/v1/g/[slug]/register/honours/due"
+        )
+        self.client.get(
+            f"{base}/honours/honorary",
+            headers=headers,
+            name="/api/v1/g/[slug]/register/honours/honorary",
         )
         self.client.get(
             f"{base}/honour-catalog",
@@ -2208,6 +2277,32 @@ class CommitteeMember(WebUser):
                 headers={"Authorization": f"Bearer {self.token}"},
                 name=f"/api/v1/g/[slug]/committee/{part}",
             )
+
+    @task(1)
+    def letters(self) -> None:
+        """Opens letters and address book, then reads both and the PDF of a letter (#1433)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        self.page(f"/g/{self.slug}/committee/letters", name="/g/[slug]/committee/letters")
+        self.page(f"/g/{self.slug}/addresses", name="/g/[slug]/addresses")
+        self.client.get(
+            f"/api/v1/g/{self.slug}/addresses",
+            headers=headers,
+            name="/api/v1/g/[slug]/addresses",
+        )
+        listed = self.client.get(
+            f"/api/v1/g/{self.slug}/committee/letters",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/letters",
+        )
+        if listed.status_code != 200 or not listed.json()["items"]:
+            return
+        # Drawing a draft is the expensive part, so a letter is drawn once per visit at most
+        letter_id = random.choice(listed.json()["items"])["id"]
+        self.client.get(
+            f"/api/v1/g/{self.slug}/committee/letters/{letter_id}/pdf",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/letters/[id]/pdf",
+        )
 
     def running_meeting(self) -> str | None:
         """Finds the running meeting of the group through the API.

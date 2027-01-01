@@ -17,7 +17,9 @@ and answers the routes. The contract:
 - The file name tells the two versions apart (``pdf_filename``).
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 from fastapi import HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
@@ -27,7 +29,7 @@ from tutti.clock import today
 from tutti.config import Settings, get_settings
 from tutti.filestore import content_disposition, file_store
 from tutti.i18n import _
-from tutti.models import CommitteeMeeting, MeetingKind, MeetingStatus, SignatureKind
+from tutti.models import CommitteeMeeting, Group, MeetingKind, MeetingStatus, SignatureKind
 from tutti.modules.ausschuss.access import CONFIDENTIAL
 from tutti.modules.ausschuss.common import CommitteeError, person_label, seat_label
 from tutti.modules.ausschuss.minutes import minutes
@@ -41,6 +43,7 @@ from tutti.modules.ausschuss.pdf_render import (
     render,
 )
 from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
+from tutti.modules.ausschuss.quorum import person_key, seats_on_day
 from tutti.modules.ausschuss.seats import seats_of
 from tutti.modules.ausschuss.signature_checksum import shown_name
 from tutti.modules.ausschuss.signature_drawing import safe_drawing
@@ -162,7 +165,7 @@ def _draw(
         hide_projects(document)
     invited = []
     if kind == AGENDA:
-        invited = [seat_label(db, seat) for seat in seats_of(db, ctx.group, on=meeting.day)]
+        invited = _invited(db, ctx.group, meeting, document["attendance"])
     signatures = (
         pdf_signatures(db, meeting, options.with_drawings)
         if kind == MINUTES and meeting.status in (MeetingStatus.SIGNING, MeetingStatus.FINAL)
@@ -193,6 +196,35 @@ def _draw(
         signatures,
     )
     return render(content), pdf_filename(meeting, confidential=confidential)
+
+
+def _invited(
+    db: Session, group: Group, meeting: CommitteeMeeting, attendance: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """Names who is invited: the people of the attendance list (#1452).
+
+    That is the committee without auditors, plus whoever was added by hand and without whoever was
+    taken off. A meeting without a list, such as an old one, names the committee of that day.
+
+    :param db: Database session.
+    :param group: Group of the committee.
+    :param meeting: The meeting.
+    :param attendance: The list as the minutes hold it, with ``membership_id`` and ``name``.
+    :return: One entry per person: the committee in the order of its offices, then the others. Who
+        has a seat on that day is named with it.
+    """
+    listed = {person_key(entry["membership_id"], entry["name"]): entry for entry in attendance}
+    committee = [seat for seat, _is_chair, _order in seats_on_day(db, meeting)]
+    seats = [*committee, *seats_of(db, group, on=meeting.day)] if listed else committee
+    labels: dict[str, str] = {}
+    for seat in seats:
+        key = person_key(seat.membership_id, seat.name)
+        if key is not None and key not in labels and (not listed or key in listed):
+            labels[key] = seat_label(db, seat)
+    for key, entry in listed.items():
+        if key is not None and key not in labels:
+            labels[key] = entry["name"] or ""
+    return [label for label in labels.values() if label]
 
 
 def agenda_pdf(

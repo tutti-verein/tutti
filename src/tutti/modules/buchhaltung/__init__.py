@@ -26,6 +26,7 @@ from pathlib import Path
 from fastapi import APIRouter
 from sqlalchemy.orm import Session, sessionmaker
 
+from tutti.address_book.kinds import AddressBookUse
 from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.groups.retention import RetentionSource
@@ -579,6 +580,8 @@ MODULE = ModuleSpec(
     on_enable=prepare_books,
     only_group_with_data=only_group_of_books,
     housekeeping=_housekeeping,
+    # Who books also writes invoices (#1435); an auditor has no need for other people's addresses
+    address_book=AddressBookUse(read=WRITE, write=WRITE),
     # What the module adds to the information about a person's data (#1067)
     disclosure=disclosure,
     retention=RetentionSource(find=account_retentions, note=note_retention),
@@ -606,6 +609,12 @@ MODULE = ModuleSpec(
     table_export=accounting_tables,
     table_schemas=TABLE_SCHEMAS,
     export_permission=SETUP,
+    # The log that proves the books were not changed after locking (#695)
+    separate_logs=(
+        NavEntry(
+            "accounting-log", _l("Protokoll der Buchhaltung"), "lock", "/accounting/locking/log"
+        ),
+    ),
     history_kinds=(
         ENTRY_HISTORY_KIND,
         DOCUMENT_HISTORY_KIND,

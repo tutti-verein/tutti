@@ -124,7 +124,7 @@ The layout per member is stored in `Membership.home_prefs` (JSONB, `NULL` is the
 
 `GET /api/v1/g/{slug}/overview` tells the apps every page a member may open, as tiles sorted by area. On the web this was the start page until #1365. A module registers them in its `ModuleSpec` (`src/tutti/modules/`):
 
-- `overview_areas`: the headings of the module as `OverviewArea(key, title, icon, order)`. `key` is stable and unique, `icon` is the name of a Bootstrap Icons icon without prefix, `order` the position (lower first). The core brings the areas "For me" and "More".
+- `overview_areas`: the headings of the module as `OverviewArea(key, title, icon, order)`. `key` is stable and unique, `icon` is the name of a Bootstrap Icons icon without prefix, `order` the position (lower first). The core brings the areas "For me", "Loans", "Address book" and "More".
 - `tiles`: the tiles as `OverviewTile(label, path, permission, icon, description, area, key)`. `path` lies below `/g/<slug>`, `area` names the `key` of the area, `key` is the stable identifier of the tile (the apps recognize tiles by it, it never changes). Without `permission` every member sees the tile as long as they may read the module.
 - `personal_tiles`: tiles that depend on the member's own data (for example issued equipment). Without `area` they appear under "For me".
 

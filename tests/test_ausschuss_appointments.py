@@ -603,16 +603,17 @@ def test_api_birthdays_round_trip(client: TestClient, group: Group, writer: dict
     assert client.delete(f"{BASE}/birthdays/{body['id']}", headers=writer).status_code == 204
 
 
-def test_birthday_has_no_history(db_session: Session, group: Group) -> None:
+def test_the_change_log_names_no_birthday(db_session: Session, group: Group) -> None:
+    """It tells that one was entered (#1458), but no name may outlive the retention."""
     birthday = create_birthday(
         db_session, group, BirthdayValues(name="Anna", day=DAY, serenade=Serenade.WANTED)
     )
     db_session.commit()
 
-    assert (
-        db_session.scalars(select(ObjectEvent).where(ObjectEvent.object_id == birthday.id)).all()
-        == []
-    )
+    (event,) = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == birthday.id)
+    ).all()
+    assert (event.event, event.data) == ("created", {"object_type": "birthday"})
 
 
 def test_api_status_change_keeps_a_reply_sent_along(

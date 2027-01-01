@@ -8,8 +8,9 @@ now (``stand``). The ``ProjectStand`` holds checklists, tasks, milestones and no
 that belongs to a third person: no helpers, no shift plan, no contacts, no names of people in
 charge. It is built to be stored as JSON in the minutes (``to_json``, ``from_json``), so a closed
 meeting keeps the state it took over whatever happens to the project later. The committee answers
-"where was this project discussed" through ``ProjectDiscussionSource``, the bookkeeping says
-whether a project has a cost center through ``ProjectCosts`` (#693). This file imports nothing
+"where was this project discussed" through ``ProjectDiscussionSource`` and "which letters went out
+for it" through ``ProjectLetterSource`` (#1433), the bookkeeping says whether a project has a cost
+center through ``ProjectCosts`` (#693). This file imports nothing
 of the modules, so the module registry can use it.
 """
 
@@ -395,6 +396,37 @@ class ProjectDiscussionSource:
 
     permission: str
     discussed: Callable[[Session, GroupContext, uuid.UUID], list[ProjectDiscussion]]
+
+
+@dataclass(frozen=True)
+class ProjectLetter:
+    """A letter of the committee that belongs to a project.
+
+    :param id: Id of the letter.
+    :param subject: Its subject.
+    :param day: Day it was marked as sent, for a draft the day above the subject.
+    :param sent: Whether it was sent.
+    :param path: Page of the letter below ``/g/{slug}``, starting with a slash; its PDF is at
+        ``<path>/pdf``.
+    """
+
+    id: uuid.UUID
+    subject: str
+    day: date
+    sent: bool
+    path: str
+
+
+@dataclass(frozen=True)
+class ProjectLetterSource:
+    """Which letters belong to a project, for its page (#1433).
+
+    :param permission: Permission needed to see them (the read permission of the committee).
+    :param letters: Lists the letters of a project of the group, drafts first, then the newest.
+    """
+
+    permission: str
+    letters: Callable[[Session, GroupContext, uuid.UUID], list[ProjectLetter]]
 
 
 @dataclass(frozen=True)

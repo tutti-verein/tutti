@@ -1,0 +1,28 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fields of an entry of the address book, which a recipient of a letter has too (#1433, #1435), filled by dialog-fill.js.
+   Imported with context for the limits (``max_name``, ``max_address``, ``max_email``).
+   :param prefix: what the ids of the fields start with #}
+{% macro contact_fields(prefix) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-name">{{ _("Verein oder Name") }}</label>
+  <input class="form-control" id="{{ prefix }}-name" name="name" maxlength="{{ max_name }}" autocomplete="off" required>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-person">{{ _("Ansprechperson") }}</label>
+  <input class="form-control" id="{{ prefix }}-person" name="contact_person" maxlength="{{ max_name }}" autocomplete="off">
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-address">{{ _("Anschrift") }}</label>
+  <textarea class="form-control" id="{{ prefix }}-address" name="address" rows="3" maxlength="{{ max_address }}" aria-describedby="{{ prefix }}-address-help"></textarea>
+  <p class="form-text" id="{{ prefix }}-address-help">{{ _("Straße, Postleitzahl und Ort in eigenen Zeilen, so wie sie auf den Umschlag gehören.") }}</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-email">{{ _("E-Mail-Adresse") }}</label>
+  <input class="form-control" type="email" id="{{ prefix }}-email" name="email" maxlength="{{ max_email }}" autocomplete="off">
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-salutation">{{ _("Eigene Anrede") }}</label>
+  <input class="form-control" id="{{ prefix }}-salutation" name="salutation" maxlength="{{ max_name }}" autocomplete="off" placeholder="{{ _("z. B. Liebe Erika,") }}" aria-describedby="{{ prefix }}-salutation-help">
+  <p class="form-text" id="{{ prefix }}-salutation-help">{{ _("Ohne eigene Anrede gilt die des Schreibens.") }}</p>
+</div>
+{% endmacro %}

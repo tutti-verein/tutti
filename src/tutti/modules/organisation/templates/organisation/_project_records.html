@@ -89,7 +89,23 @@
     {% endfor %}
   </ul>
   {% endif %}
-  {% if not documents %}
+  {% if committee_letters %}
+  {# Letters of the committee for this project (#1433), only for those who may read the committee #}
+  <h3 class="fs-5 mt-3">{{ _("Schreiben des Ausschusses") }}</h3>
+  <ul class="nw-list">
+    {% for letter in committee_letters %}
+    <li class="nw-row nw-file-row">
+      <span class="nw-att-doc-thumb"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span>
+      <span class="nw-grow">
+        <a class="nw-touch-link" href="/g/{{ ctx.group.slug }}{{ letter.path }}"><strong class="nw-att-name">{{ letter.subject }}</strong></a>
+        <small>{{ _("Verschickt am %(day)s", day=letter.day|date_de) if letter.sent else _("Entwurf") }}</small>
+      </span>
+      <a class="btn btn-sm btn-outline-secondary" href="/g/{{ ctx.group.slug }}{{ letter.path }}/pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i><span class="nw-label-md"> {{ _("PDF ansehen") }}</span><span class="visually-hidden"> {{ _("%(v)s (neuer Tab)", v=letter.subject) }}</span></a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if not documents and not committee_letters %}
   <p class="nw-card nw-muted mb-0">{{ _("Noch keine Dokumente oder Fotos.") }}{% if can_write %} {{ _("Lade etwa Genehmigung, Vertrag, Lageplan, Angebot, Plakat oder Fotos vom Tag hoch.") }}{% endif %}</p>
   {% endif %}
   {% if can_write %}

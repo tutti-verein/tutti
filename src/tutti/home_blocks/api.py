@@ -150,8 +150,6 @@ def list_home_blocks(
 ) -> Response:
     """Lists the blocks of the start page "Für mich" with the member's own open things.
 
-    Preliminary (#1370): may still change within v1.
-
     :param request: Current request, with ``If-None-Match`` when the app has an answer.
     :param ctx: Group context of the Bearer token's user, who must be a member.
     :param db: Database session of the request.
@@ -166,8 +164,6 @@ def set_home_preferences(
     body: HomePreferencesIn, ctx: ApiMemberAccess, db: DbSession
 ) -> HomeBlocksOut:
     """Sets the member's own layout of the start page of this group as a whole.
-
-    Preliminary (#1370): may still change within v1.
 
     Keys of blocks the member does not have right now (module off, no right) are kept and work
     again when they come back; rights are never touched.
@@ -190,8 +186,6 @@ def set_home_preferences(
 @router.delete("/preferences")
 def reset_home_preferences(ctx: ApiMemberAccess, db: DbSession) -> HomeBlocksOut:
     """Resets the member's layout of the start page of this group to the default.
-
-    Preliminary (#1370): may still change within v1.
 
     :param ctx: Group context of the Bearer token's user, a member.
     :param db: Database session of the request.

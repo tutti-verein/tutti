@@ -2,7 +2,8 @@
 {# One list of the card index (list_page in list_routes.py, #723): filters of the member list on top, the table, the
    downloads. Receives ``ctx``, ``table`` (lists.ListTable), ``kind``, ``base``, ``query`` (the query string of the
    request, kept for the downloads), ``q``, ``chosen`` (ids of the filters), ``on``, ``first``/``last`` (period of
-   birthdays and anniversaries, ``period`` tells whether it applies), ``statuses``, ``areas``, ``functions`` and
+   birthdays and anniversaries, ``period`` tells whether it applies), ``year_urls`` (links to the year before and after
+   for the round birthdays, whose year is ``table.year``), ``years`` (first and last year allowed), ``statuses``, ``areas``, ``functions`` and
    ``instruments``. #}
 {% extends "group_base.html" %}
 {% set page_title = table.title %}
@@ -20,7 +21,7 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ table.title }}</h1>
+    <h1>{{ table.title }}{% if table.year %} {{ table.year }}{% endif %}</h1>
     <p>{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", table.rows|length) }}{% if period %} · {{ first|date_de }} – {{ last|date_de }}{% endif %}</p>
   </div>
   <div class="nw-actions">
@@ -54,6 +55,16 @@
       <input class="form-control" type="date" id="list-last" name="last" value="{{ last.isoformat() }}">
     </div>
     {% endif %}
+    {% if table.year %}
+    <div class="col-12 col-md-4 col-lg-3">
+      <label class="form-label" for="list-year">{{ _("Jahr") }}</label>
+      <div class="input-group">
+        {% if year_urls[0] %}<a class="btn btn-outline-secondary" href="{{ year_urls[0] }}" aria-label="{{ _('Vorheriges Jahr') }}"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>{% endif %}
+        <input class="form-control" type="number" id="list-year" name="year" min="{{ years[0] }}" max="{{ years[1] }}" required value="{{ table.year }}">
+        {% if year_urls[1] %}<a class="btn btn-outline-secondary" href="{{ year_urls[1] }}" aria-label="{{ _('Nächstes Jahr') }}"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
     <div class="col-12 col-md-auto"><button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button></div>
   </div>
 </form>
@@ -77,23 +88,12 @@
 </form>
 {% endif %}
 {% if table.rows %}
-<div class="nw-table">
-  <table class="table mb-0">
-    <thead>
-      <tr>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
-    </thead>
-    <tbody>
-      {% for row in table.rows %}
-      <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+{% include "mitglieder/_list_table.html" %}
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-inbox" aria-hidden="true"></i>
   <strong>{{ _("Keine Einträge.") }}</strong>
-  <p>{{ _("Zu diesen Filtern gibt es nichts. Ändere den Zeitraum oder die Filter.") if period else _("Zu diesen Filtern gibt es nichts. Ändere die Filter.") }}</p>
+  <p>{{ _("Zu diesen Filtern gibt es nichts. Ändere den Zeitraum oder die Filter.") if first else _("Zu diesen Filtern gibt es nichts. Ändere die Filter.") }}</p>
 </div>
 {% endif %}
 {% if table.note %}<p class="nw-muted mt-2">{{ table.note }}</p>{% endif %}

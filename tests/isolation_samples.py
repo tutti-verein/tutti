@@ -48,6 +48,7 @@ from tutti.models import (
     AccountingProposal,
     AccountingRecurringEntry,
     AccountingVatPeriod,
+    Address,
     AttachmentKind,
     AuditAdvice,
     BankFileFormat,
@@ -57,6 +58,9 @@ from tutti.models import (
     ChangeGroup,
     CommitteeDecisionLink,
     CommitteeItemLink,
+    CommitteeLetter,
+    CommitteeLetterRecipient,
+    CommitteeLetterTemplate,
     CommitteeMeetingVersion,
     ContactKind,
     CostCenterKind,
@@ -86,12 +90,15 @@ from tutti.models import (
     InventoryMaintenance,
     InventoryShare,
     LedgerKind,
+    ListColumnKind,
     Loan,
     MaintenanceKind,
     MaintenanceStatus,
     MeetingKind,
     MemberInstrument,
     MoneyAccountKind,
+    PartRequest,
+    PartRequestReason,
     Piece,
     PlanningAttachment,
     PlanningCashCount,
@@ -116,6 +123,8 @@ from tutti.models import (
     RegisterFeeRun,
     RegisterField,
     RegisterHonour,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -225,7 +234,8 @@ from tutti.modules.organisation.shifts import (
 # (#719, covered in test_register_fees.py), "fee_run_id" a fee run, "fee_debit_id" a direct debit
 # of it and "fee_charge_id" what somebody owes (#720, covered in test_register_fee_runs_api.py),
 # "list_kind" a list of the card index (#723, covered in
-# test_register_lists.py); "ledger_account_id", "money_account_id", "cost_center_id",
+# test_register_lists.py), "own_list_id" a list the club made itself (#1439, covered in
+# test_register_own_lists.py); "ledger_account_id", "money_account_id", "cost_center_id",
 # "fiscal_year_id" and "vat_period_id" belong to the books of the account (#693, covered in
 # test_buchhaltung_setup_api.py), as do "accounting_entry_id" and "accounting_document_id" (#694,
 # covered in test_buchhaltung_entries_api.py), "recurring_entry_id" (#1004, covered in
@@ -238,7 +248,7 @@ from tutti.modules.organisation.shifts import (
 # covered in test_buchhaltung_donations_api.py), "ledger_group_id" and "budget_line_id" (#701,
 # covered in test_buchhaltung_budget_api.py), "accounting_audit_id" (#704, covered in
 # test_buchhaltung_audit_pages.py); "books_id" a further legal entity of the account a mandate is
-# for (#1391, covered in test_register_fee_entities.py)
+# for (#1391, covered in test_register_fee_entities.py and test_register_joining_forms.py)
 GLOBAL_PARAMETERS = {
     "module",
     "instrument_id",
@@ -249,6 +259,7 @@ GLOBAL_PARAMETERS = {
     "scope",
     "kind",
     "list_kind",
+    "own_list_id",
     "print_kind",
     "side",
     "value_id",
@@ -397,6 +408,11 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     register_field = RegisterField(
         account_id=foreign.account_id, name="Fremdes Feld", kind=FieldKind.TEXT, position=0
     )
+    register_own_list = RegisterOwnList(
+        account_id=foreign.account_id,
+        name="Fremde Liste",
+        columns=[RegisterOwnListColumn(account_id=foreign.account_id, kind=ListColumnKind.NAME)],
+    )
     register_other = RegisterPerson(
         account_id=foreign.account_id, member_number="2", first_name="Fritz", last_name="Fremd"
     )
@@ -432,6 +448,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
             register_contact,
             register_notice,
             register_field,
+            register_own_list,
             register_relation,
             register_entry,
             register_qualification,
@@ -516,12 +533,22 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         recipient_name="Fremde Kapelle",
         issued_on=date(2026, 1, 1),
     )
+    # A printed part somebody of the foreign group needs (#1467)
+    part_request = PartRequest(
+        group_id=foreign.id,
+        person_name="Fremde Musikerin",
+        score_set_id=score_set.id,
+        title="Fremdes Stück",
+        reason=PartRequestReason.LOST,
+        created_at=utc_now(),
+        status_at=utc_now(),
+    )
     # A grant of the foreign group to a second group of its own account
     partner = make_group(db, f"{foreign.slug}-partner", account=foreign.account)
     share = InventoryShare(
         group_id=foreign.id, recipient_group_id=partner.id, level=ShareLevel.READ
     )
-    db.add_all([entry, loan, share])
+    db.add_all([entry, loan, part_request, share])
     # An instrument of the foreign group in one of its categories; its area matches the
     # "type_path" sample, so only the group can make the item unreachable
     category = InventoryCategory(
@@ -837,6 +864,26 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     committee_birthday = create_committee_birthday(
         db, foreign, CommitteeBirthdayValues(name="Fremder Geburtstag", day=date(2027, 6, 6))
     )
+    # A letter to an entry of the address book, and a template of letters (#1433)
+    address_entry = Address(group_id=foreign.id, name="Fremder Empfänger")
+    letter_template = CommitteeLetterTemplate(group_id=foreign.id, name="Fremde Briefvorlage")
+    committee_letter = CommitteeLetter(
+        group_id=foreign.id,
+        subject="Fremdes Schreiben",
+        body="Fremder Brieftext",
+        written_on=date(2027, 6, 7),
+    )
+    db.add_all([address_entry, letter_template, committee_letter])
+    db.flush()
+    letter_recipient = CommitteeLetterRecipient(
+        group_id=foreign.id,
+        letter_id=committee_letter.id,
+        address_id=address_entry.id,
+        position=0,
+        name=address_entry.name,
+    )
+    db.add(letter_recipient)
+    db.flush()
     # A statute with one version in force (#752); ``at`` finds it, the sweep needs no draft
     committee_bylaw = committee_bylaws.create_bylaw(
         db, foreign, BylawKind.STATUTE, "Fremde Satzung"
@@ -1098,6 +1145,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "file_id": str(score_file.id),
         "job_id": str(import_job.id),
         "loan_id": str(loan.id),
+        "request_id": str(part_request.id),
         "page": "1",
         "field": "noten.composer",
         "type_path": "instruments",
@@ -1116,6 +1164,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "own_contact_id": str(register_contact.id),
         "notice_id": str(register_notice.id),
         "field_id": str(register_field.id),
+        "own_list_id": str(register_own_list.id),
         "relation_id": str(register_relation.id),
         "honour_id": str(register_honour.id),
         "honour_entry_id": str(register_entry.id),
@@ -1195,6 +1244,10 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "committee_document_id": str(committee_document.id),
         "appointment_id": str(committee_appointment.id),
         "birthday_id": str(committee_birthday.id),
+        "letter_id": str(committee_letter.id),
+        "recipient_id": str(letter_recipient.id),
+        "address_id": str(address_entry.id),
+        "letter_template_id": str(letter_template.id),
         "bylaw_id": str(committee_bylaw.id),
         "version_id": str(committee_bylaw_version.id),
         "pos": "0",

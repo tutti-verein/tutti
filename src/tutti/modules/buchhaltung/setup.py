@@ -38,6 +38,7 @@ from tutti.modules.buchhaltung import events  # noqa: F401  (registers the chang
 from tutti.modules.buchhaltung.books import account_of
 from tutti.modules.buchhaltung.errors import AccountingError, UnknownObjectError, field_error
 from tutti.modules.buchhaltung.tax import CENT, RULES
+from tutti.paper_form import tidy_text
 from tutti.quotas.usage import lock_counter
 
 # Largest amount the columns hold
@@ -342,7 +343,13 @@ def entries_against_status(db: Session, books_id: uuid.UUID) -> int:
 # ---- general settings ----------------------------------------------------------------------
 
 # Longest text of each field, as the columns hold it
-TEXT_LIMITS = {"tax_number": 30, "tax_office": 100}
+TEXT_LIMITS = {
+    "tax_number": 30,
+    "tax_office": 100,
+    # The blank sheet for expenses on paper (#1429), both may have several lines
+    "expense_sheet_note": 1000,
+    "expense_sheet_footer": 1000,
+}
 # Digits of the numbers the tax adviser has with DATEV
 DATEV_NUMBERS = {"datev_consultant_number": (4, 7), "datev_client_number": (1, 5)}
 MIN_NUMBER_LENGTH, MAX_NUMBER_LENGTH = 4, 8
@@ -365,7 +372,7 @@ def update_settings(
     values = dict(changes)
     for name, limit in TEXT_LIMITS.items():
         if name in values:
-            values[name] = values[name].strip()
+            values[name] = tidy_text(values[name]).strip()
             if len(values[name]) > limit:
                 raise AccountingError(
                     _("Der Text darf höchstens %(max)s Zeichen lang sein.") % {"max": limit},

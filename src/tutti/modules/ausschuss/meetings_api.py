@@ -8,16 +8,16 @@
 ``/reinstate`` and ``POST /meetings/{meeting_id}/save-as-template``.
 
 Reading needs the read permission of the module (checked by the registry), planning
-``ausschuss.schreiben``, deleting a meeting ``ausschuss.freigeben``, saving a template
-``ausschuss.vorlagen`` (403 without). Confidential items are missing for readers without
-``ausschuss.vertraulich``: they are not listed, not counted, not numbered, and their ids answer
-404; marking an item confidential needs the right as well (403). An object of another group
-answers 404, a value that breaks a rule 422 with a German message, closed minutes and a newer
-version of an item 409.
+``ausschuss.schreiben``, deleting a meeting ``ausschuss.freigeben``, saving a template and changing
+the rules of a meeting (#1449) ``ausschuss.vorlagen`` (403 without). Confidential items are
+missing for readers without ``ausschuss.vertraulich``: they are not listed, not counted, not
+numbered, and their ids answer 404; marking an item confidential needs the right as well (403). An
+object of another group answers 404, a value that breaks a rule 422 with a German message, closed
+minutes, a newer version of an item and the rules of a meeting that is not planned 409.
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from datetime import date, datetime
 from typing import Annotated, Any
 
@@ -50,6 +50,9 @@ from tutti.models import (
 )
 from tutti.modules.ausschuss.access import (
     CONFIDENTIAL,
+    TEMPLATES,
+    WRITE,
+    ApiCommitteeMeetingAccess,
     ApiCommitteeReleaseAccess,
     ApiCommitteeTemplatesAccess,
     ApiCommitteeWriteAccess,
@@ -75,11 +78,13 @@ from tutti.modules.ausschuss.common import (
     MAX_HEADS,
     MAX_NAME,
     MAX_TEXT,
+    CastingVoteUsed,
     CommitteeError,
     ItemConflict,
     MeetingLocked,
     MinutesKept,
     Person,
+    RulesFixed,
     person_label,
     writable_meeting,
 )
@@ -102,14 +107,18 @@ from tutti.modules.ausschuss.meetings import (
     reinstate_meeting,
     set_own_attendance,
     update_meeting,
+    update_rules,
 )
 from tutti.modules.ausschuss.project_links import item_links, views
 from tutti.modules.ausschuss.project_links_out import CommitteeProjectLinkOut, link_out
-from tutti.modules.ausschuss.quorum import quorum_of, rules_of
+from tutti.modules.ausschuss.quorum import quorum_of, rules_for, rules_of
 from tutti.modules.ausschuss.quorum_api import (
+    RULES_NAMES,
     CommitteeQuorumOut,
+    CommitteeRulesInput,
     CommitteeRulesOut,
     meeting_quorum_out,
+    merged_rules,
     rules_out,
 )
 from tutti.modules.ausschuss.setup_api import CommitteeTemplateOut, template_out
@@ -244,7 +253,8 @@ class CommitteeMeetingOut(CommitteeMeetingSummaryOut):
     chair: CommitteePersonOut | None
     minutes_by: CommitteePersonOut | None
     rules: CommitteeRulesOut = Field(
-        description="Rules of procedure copied from the template when the meeting was made (#754)"
+        description="Rules of procedure copied from the template when the meeting was made (#754); "
+        "they can be changed while the meeting is planned (#1449)"
     )
     quorum: CommitteeQuorumOut | None = Field(
         description="Whether the committee is quorate, live from the line-up and the attendance; "
@@ -287,7 +297,7 @@ class CommitteeMeetingInput(RequestModel):
     imported: bool = Field(
         False,
         description="Minutes taken over from before Tutti (#603): the day may not lie ahead, no "
-        "line-up is expected, the default template is not applied (`template_id` still is) and "
+        "attendance is expected, the default template is not applied (`template_id` still is) and "
         "a person closes the meeting with `POST /meetings/{meeting_id}/import-close`",
     )
     assembly: AssemblyRulesInput | None = Field(
@@ -329,6 +339,11 @@ class CommitteeMeetingPatch(RequestModel):
         None, ge=0, description="People entitled to vote who were there (#755)"
     )
     guests: HeadCount | None = Field(None, ge=0, description="Guests (#755)")
+    rules: Omittable[CommitteeRulesInput] = Field(
+        None,
+        description="Rules of procedure of a meeting in `planned` (#1449), needs "
+        "`ausschuss.vorlagen`; only the fields sent change",
+    )
 
 
 class CommitteeItemInput(RequestModel):
@@ -594,13 +609,15 @@ def meeting_out(db: DbSession, meeting: CommitteeMeeting, ctx: GroupContext) -> 
 
 
 def _refused(error: CommitteeError, names: Mapping[str, str] | None = None) -> HTTPException:
-    """Turns a refused change into the answer: 409 for closed or kept minutes or a newer version.
+    """Turns a refused change into the answer.
+
+    409 for closed or kept minutes, a newer version and rules the meeting does not change any more.
 
     :param error: Error of a service.
     :param names: What the request calls a field, see ``api.unprocessable``.
     :return: The exception to raise.
     """
-    if isinstance(error, MeetingLocked | MinutesKept | ItemConflict):
+    if isinstance(error, MeetingLocked | MinutesKept | ItemConflict | RulesFixed | CastingVoteUsed):
         return refusal(status.HTTP_409_CONFLICT, error)
     return unprocessable(error, names)
 
@@ -770,7 +787,10 @@ def _refuse_announcement(
 def create_meeting_api(
     body: CommitteeMeetingInput, ctx: ApiCommitteeWriteAccess, db: DbSession
 ) -> CommitteeMeetingOut:
-    """Creates a meeting from a template and lists the line-up of the day as expected.
+    """Creates a meeting from a template and lists the committee of the day as expected.
+
+    Expected are the people at offices of the committee, so no auditors; a group without offices
+    expects everybody in the line-up.
 
     Without ``template_id`` the default template is used if the group has one; the meeting
     takes title, place and times from it where they are left out, and its sections. With
@@ -851,27 +871,46 @@ def get_meeting_api(
     return meeting_out(db, meeting, ctx)
 
 
+def _require_field_rights(ctx: GroupContext, sent: Set[str]) -> None:
+    """Checks the rights of the fields a change of a meeting sends (#1449).
+
+    :param ctx: Group context of the request.
+    :param sent: Names of the fields sent.
+    :raises HTTPException: 403 for ``rules`` without ``ausschuss.vorlagen`` and for anything else
+        without ``ausschuss.schreiben``.
+    """
+    if "rules" in sent and not ctx.can(TEMPLATES):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, _("Für die Regeln einer Sitzung fehlt das Recht.")
+        )
+    if sent != {"rules"} and not ctx.can(WRITE):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+
+
 @router.patch("/meetings/{meeting_id}")
 def update_meeting_api(
     body: CommitteeMeetingPatch,
-    ctx: ApiCommitteeWriteAccess,
+    ctx: ApiCommitteeMeetingAccess,
     db: DbSession,
     meeting: MeetingByPath,
 ) -> CommitteeMeetingOut:
     """Changes a meeting; only the fields sent change. Sending `day` moves it to another day.
 
     Sending `chair_membership_id` or `chair_name` replaces the chair (the one not sent is
-    emptied); the same holds for `minutes_by_*`.
+    emptied); the same holds for `minutes_by_*`. `rules` needs `ausschuss.vorlagen`, every other
+    field `ausschuss.schreiben`.
 
     :param body: Fields to change.
-    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param ctx: Group context with ``ausschuss.schreiben`` or ``ausschuss.vorlagen``.
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
     :return: The changed meeting.
-    :raises HTTPException: 403 for the day of the announcement sent by an assistant, 409 when the
-        minutes are closed, 422 for a value that breaks a rule.
+    :raises HTTPException: 403 for a field without its right and for the day of the announcement
+        sent by an assistant, 409 when the minutes are closed or the rules are sent for a meeting
+        that is not planned, 422 for a value that breaks a rule.
     """
     sent = body.model_fields_set
+    _require_field_rights(ctx, sent)
     _refuse_announcement(ctx, body, meeting.published_on)
     try:
         # Read the base values only once the meeting is locked and fresh
@@ -890,9 +929,10 @@ def update_meeting_api(
             name: getattr(body if name in sent else meeting, name)
             for name in ("day", "title", "starts_at", "ends_at", "location", "online_url")
         }
-        update_meeting(
-            db, ctx.group, meeting, MeetingValues(**current, chair=chair, minutes_by=minutes_by)
-        )
+        if sent != {"rules"}:
+            update_meeting(
+                db, ctx.group, meeting, MeetingValues(**current, chair=chair, minutes_by=minutes_by)
+            )
         if {"assembly", "published_on", "voters_present", "guests"} & sent:
             held = details_of(meeting)
             update_assembly(
@@ -906,9 +946,13 @@ def update_meeting_api(
                     body.guests if "guests" in sent else held.guests,
                 ),
             )
+        if "rules" in sent:
+            # After ``assembly``: the kind decides whether a share of the members is possible
+            held_rules = rules_for(meeting.kind, rules_of(meeting))
+            update_rules(db, ctx.group, meeting, merged_rules(held_rules, body.rules))
     except CommitteeError as error:
         db.rollback()
-        raise _refused(error, ASSEMBLY_NAMES) from None
+        raise _refused(error, ASSEMBLY_NAMES | RULES_NAMES) from None
     db.commit()
     return meeting_out(db, meeting, ctx)
 
@@ -1295,7 +1339,7 @@ def carry_over_api(
 def set_own_attendance_api(
     body: CommitteeOwnAttendanceInput, ctx: ApiMemberAccess, db: DbSession, meeting: MeetingByPath
 ) -> CommitteeAttendanceOut:
-    """Lets a person of the line-up say whether they come, come online or are excused.
+    """Lets a member of the committee say whether they come, come online or are excused.
 
     :param body: The answer, `present`, `online` or `excused`.
     :param ctx: Group context of the request.
@@ -1303,7 +1347,8 @@ def set_own_attendance_api(
     :param meeting: Meeting from the path.
     :return: The attendance entry of the caller.
     :raises HTTPException: 409 when the minutes are closed, 422 for another status, a meeting
-        that is not planned or running, or a caller who holds no seat on the day.
+        that is not planned or running, or a caller who is neither in the committee on
+        the day nor on the list.
     """
     try:
         entry = set_own_attendance(db, ctx.group, meeting, ctx.membership, body.status)

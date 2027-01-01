@@ -8,7 +8,9 @@ lineup as in the app: the waltz lacks "Tenorhorn 2" (incomplete, with a comment 
 evening song has no part yet (missing). Two score sets carry purchase data, one of them with a
 receipt; one is lent to another band (with a contact) and overdue, one came back from a member,
 one is overdue with the member who also has the clarinet of the inventory, so "Nach Person"
-(#433) shows a member with scores and items and a recipient without account.
+(#433) shows a member with scores and items and a recipient without account. "Fehlende Noten"
+(#1467) has a request in every state, among them one for a substitute without account and one for
+a piece the archive does not have.
 """
 
 import hashlib
@@ -34,6 +36,8 @@ from tutti.models import (
     FolderExportStatus,
     Group,
     Membership,
+    PartRequestReason,
+    PartRequestStatus,
     Piece,
     ScoreFile,
     ScoreFileRole,
@@ -51,6 +55,7 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
+from tutti.modules.noten.part_requests import service as part_requests
 from tutti.modules.noten.scores.lineup import lineup_status
 from tutti.modules.noten.setlists.history import ORIGIN_COPY, note_origin
 from tutti.modules.noten.setlists.ordering import sort_entries
@@ -868,3 +873,84 @@ def seed_score_loans(
             condition_in=Condition.GOOD,
             note="Returned complete" if in_english else "Vollständig zurück",
         )
+
+
+def seed_part_requests(
+    db: Session, group: Group, score_sets: list[ScoreSet], members: list[tuple[Membership, User]]
+) -> None:
+    """Notes printed parts for musicians in every state (#1467).
+
+    The first member, as whom the demo logs in, waits for one part and has one ready, so their
+    start page shows both lists.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param score_sets: Score sets in the order of ``PIECES``.
+    :param members: Members of the group in the order of ``MEMBERS``.
+    """
+    if len(members) < 6 or len(score_sets) < 4:
+        return
+    db.flush()
+    in_english = english(group)
+    for membership, _user in members:
+        # The instruments were added next to the memberships, not to their lists
+        db.refresh(membership, ["instruments"])
+    lost, no_printer = PartRequestReason.LOST, PartRequestReason.NO_PRINTER
+    march, polka, waltz, overture = score_sets[:4]
+    # Who, which piece, why, remark, state, answer and how many days ago
+    rows = [
+        (1, march, lost, ("Beim Umzug nass geworden", "Got wet at the parade"), None, None, 2),
+        (1, overture, lost, None, None, None, 2),
+        (4, polka, no_printer, None, None, None, 5),
+        (0, overture, no_printer, None, None, None, 1),
+        (
+            0,
+            polka,
+            PartRequestReason.OTHER,
+            ("Kaffeefleck", "Coffee stain"),
+            PartRequestStatus.READY,
+            ("Liegt im Notenschrank, Fach 3", "In the music cabinet, shelf 3"),
+            6,
+        ),
+        (2, march, lost, None, PartRequestStatus.HANDED_OVER, None, 20),
+        (
+            5,
+            ("Alter Kameradenmarsch", "Old Comrades of Sampletown"),
+            PartRequestReason.NEVER_RECEIVED,
+            None,
+            PartRequestStatus.DECLINED,
+            ("Haben wir nicht mehr, wird nicht gespielt", "We no longer have it or play it"),
+            12,
+        ),
+        (
+            ("Aushilfe Anna Beispiel", "Anna Example (substitute)"),
+            waltz,
+            PartRequestReason.NEVER_RECEIVED,
+            None,
+            None,
+            None,
+            1,
+        ),
+    ]
+    language = 1 if in_english else 0
+    for who, piece, reason, note, status, answer, days in rows:
+        if isinstance(who, int):
+            membership, user = members[who]
+            person = part_requests.member_person(membership)
+        else:
+            user = members[0][1]
+            person = part_requests.person_of(db, group, who[language])
+        wanted = (
+            part_requests.Wanted(piece, "")
+            if isinstance(piece, ScoreSet)
+            else part_requests.Wanted(None, piece[language])
+        )
+        (made,) = part_requests.create(
+            db, group, user, person, [wanted], reason, note[language] if note else None
+        )
+        made.created_at = made.status_at = utc_now() - timedelta(days=days)
+        if status is not None:
+            text = answer[language] if answer else None
+            part_requests.set_status(db, group, [made.id], status, text)
+            made.status_at = utc_now() - timedelta(days=days - 1)
+    db.flush()

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Lists of the card index for the board (#723): address, phone, birthdays, anniversaries, areas.
 
+The round birthdays of a calendar year (#1438) help planning the congratulations.
+
 Every list is a table of text (``ListTable``) that the page, the CSV file and the PDF draw alike.
 The people come from the filters of the member list (``people.PeopleFilter``), so "print what I
 see" holds. Consents and sharing levels decide what appears, because a list leaves the card index:
@@ -36,6 +38,7 @@ from tutti.modules.mitglieder.people import PeopleFilter, PersonRow, display_nam
 ADDRESS = "address"
 PHONE = "phone"
 BIRTHDAYS = "birthdays"
+ROUND_BIRTHDAYS = "round_birthdays"
 ANNIVERSARIES = "anniversaries"
 AREAS = "areas"
 REPORT = "report"
@@ -43,6 +46,7 @@ KINDS = {
     ADDRESS: _l("Adressliste"),
     PHONE: _l("Telefonliste"),
     BIRTHDAYS: _l("Geburtstage"),
+    ROUND_BIRTHDAYS: _l("Runde Geburtstage"),
     ANNIVERSARIES: _l("Jubiläen"),
     AREAS: _l("Mitglieder je Bereich"),
     REPORT: _l("Verbandsmeldung"),
@@ -52,6 +56,7 @@ DESCRIPTIONS = {
     ADDRESS: _l("Nummer, Name und Anschrift, zum Beispiel für Einladungen per Post."),
     PHONE: _l("Mobil- und Festnetznummern, die weitergegeben werden dürfen."),
     BIRTHDAYS: _l("Geburtstage eines Zeitraums, nur mit Einwilligung."),
+    ROUND_BIRTHDAYS: _l("50, 60, 70, 75, 80 … eines Kalenderjahrs, nur mit Einwilligung."),
     ANNIVERSARIES: _l("Runde Geburtstage ab 50, Hochzeitstage und Mitgliedsjahre eines Zeitraums."),
     AREAS: _l("Wer in welchem Bereich ist, zum Stichtag."),
     REPORT: _l("Zahl der Mitglieder nach Status, Alter und Geschlecht zum Stichtag."),
@@ -64,6 +69,8 @@ REPORT_LIMIT = 100_000
 WEDDING_YEARS = (25, 40, 50, 60)
 MEMBER_STEP = 10
 ROUND_FROM = 50
+# From this age on every fifth birthday is in the list of the round ones (decision of 30.12.2026)
+FIFTH_FROM = 70
 BIRTHDAY_AHEAD_DAYS = 90
 # Years a period may begin in, the days after it stay far from the end of the calendar
 MIN_YEAR = 1900
@@ -87,6 +94,13 @@ class ListTable:
     :param first: First day of the period, for the lists of a period, else ``None``.
     :param last: Last day of the period.
     :param on: Reference day of the filters.
+    :param year: The calendar year, for the list of a year, else ``None``.
+    :param groups: Heading and number of rows of each group, one after the other; empty without a
+        grouping. Only the lists of the club have groups and what follows (#1439).
+    :param group_label: What the rows are grouped by.
+    :param blank: Places of the columns to fill in by hand.
+    :param landscape: The PDF across instead of upright.
+    :param missing: What the list names and this reader does not get, one sentence each.
     """
 
     kind: str
@@ -97,10 +111,45 @@ class ListTable:
     first: date | None = None
     last: date | None = None
     on: date | None = None
+    year: int | None = None
+    groups: tuple[tuple[str, int], ...] = ()
+    group_label: str = ""
+    blank: tuple[int, ...] = ()
+    landscape: bool = False
+    missing: tuple[str, ...] = ()
+
+    @property
+    def sections(self) -> list[tuple[str, tuple[tuple[str, ...], ...]]]:
+        """Splits the rows by their groups.
+
+        :return: Heading and rows; one section without a heading when nothing is grouped.
+        """
+        if not self.groups:
+            return [("", self.rows)] if self.rows else []
+        found = []
+        start = 0
+        for title, count in self.groups:
+            found.append((title, self.rows[start : start + count]))
+            start += count
+        return found
+
+
+def is_round(age: int) -> bool:
+    """Tells whether a birthday is in the list of the round ones.
+
+    :param age: The age that is turned.
+    :return: ``True`` for 50, 60 and 70 and then every fifth year.
+    """
+    return age >= ROUND_FROM and age % (5 if age >= FIFTH_FROM else 10) == 0
 
 
 def collect_people(
-    db: Session, account_id: uuid.UUID, flt: PeopleFilter, limit: int = MAX_PEOPLE
+    db: Session,
+    account_id: uuid.UUID,
+    flt: PeopleFilter,
+    limit: int = MAX_PEOPLE,
+    *,
+    can_edit: bool = False,
 ) -> tuple[list[PersonRow], bool]:
     """Reads everybody the filters find, page after page.
 
@@ -108,6 +157,7 @@ def collect_people(
     :param account_id: The club.
     :param flt: Filters of the member list; its page and size are replaced.
     :param limit: Most people to read; the report counts everybody and passes a high one.
+    :param can_edit: Whether the reader may filter by a custom field only editors see.
     :return: The rows by the sort order, at most ``MAX_PEOPLE``, and whether more people matched.
     :raises RegisterPersonError: 422 for an unknown sort key.
     """
@@ -115,7 +165,7 @@ def collect_people(
     flt = replace(flt, page=1, per_page=max(people_service.PAGE_SIZES))
     total = 0
     while len(rows) < limit:
-        page = people_service.list_people(db, account_id, flt)
+        page = people_service.list_people(db, account_id, flt, can_edit=can_edit)
         rows += page.rows
         total = page.total
         if page.page * page.per_page >= page.total:
@@ -182,13 +232,14 @@ def _phone(db: Session, rows: list[PersonRow]) -> tuple[tuple[str, ...], list[tu
 
 
 def _birthdays(
-    rows: list[PersonRow], first: date, last: date
+    rows: list[PersonRow], first: date, last: date, *, only_round: bool = False
 ) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
     """Builds the birthday list of a period for the people with the consent.
 
     :param rows: The people; ``PersonRow.birthday`` is set only with the consent.
     :param first: First day, included.
     :param last: Last day, included.
+    :param only_round: Whether only the birthdays ``is_round`` names are listed.
     :return: Columns and rows by day: day, name and the age that is turned.
     """
     columns = (_("Tag"), _("Name"), _("Alter"))
@@ -197,7 +248,9 @@ def _birthdays(
         if row.birthday is None:
             continue
         for day in yearly_days(row.birthday, first, last):
-            found.append((day, display_name(row.person), str(day.year - row.birthday.year)))
+            age = day.year - row.birthday.year
+            if not only_round or is_round(age):
+                found.append((day, display_name(row.person), str(age)))
     found.sort()
     return columns, [(format_day(day), name, age) for day, name, age in found]
 
@@ -333,6 +386,26 @@ def _period(kind: str, day: date, first: date | None, last: date | None) -> tupl
     return first, max(first, min(last, date(first.year + 2, 12, 31)))
 
 
+def _year(day: date, year: int | None) -> int:
+    """Fills in the year of a list and keeps it within reach.
+
+    :param day: The reference day.
+    :param year: Wanted year, the one of the reference day without one.
+    :return: The year.
+    :raises RegisterPersonError: 422 when it does not lie in ``MIN_YEAR`` to ``MAX_YEAR``.
+    """
+    named, chosen = ("on", day.year) if year is None else ("year", year)
+    if not MIN_YEAR <= chosen <= MAX_YEAR:
+        raise people_service.RegisterPersonError(
+            _("Das Jahr muss zwischen {first} und {last} liegen.").format(
+                first=MIN_YEAR, last=MAX_YEAR
+            ),
+            422,
+            field=named,
+        )
+    return chosen
+
+
 def build_list(
     db: Session,
     account_id: uuid.UUID,
@@ -340,6 +413,7 @@ def build_list(
     flt: PeopleFilter,
     first: date | None = None,
     last: date | None = None,
+    year: int | None = None,
 ) -> ListTable:
     """Builds one list.
 
@@ -349,6 +423,7 @@ def build_list(
     :param flt: Filters of the member list.
     :param first: First day of a period, for birthdays (today) and anniversaries (1 January).
     :param last: Last day of a period (90 days after ``first``, or 31 December).
+    :param year: Calendar year of the round birthdays, the one of the reference day without one.
     :return: The table.
     :raises RegisterPersonError: 404 for an unknown kind, 422 for an unknown sort key or a period
         that begins in a year out of reach.
@@ -358,6 +433,9 @@ def build_list(
     day = flt.on or today()
     period = kind in (BIRTHDAYS, ANNIVERSARIES)
     first, last = _period(kind, day, first, last) if period else (day, day)
+    chosen = _year(day, year) if kind == ROUND_BIRTHDAYS else None
+    if chosen is not None:
+        first, last = date(chosen, 1, 1), date(chosen, 12, 31)
     rows, cut = collect_people(db, account_id, flt, REPORT_LIMIT if kind == REPORT else MAX_PEOPLE)
     note = ""
     if kind == ADDRESS:
@@ -367,6 +445,9 @@ def build_list(
         note = _("Nur Nummern, die an den Verein oder den Verband weitergegeben werden dürfen.")
     elif kind == BIRTHDAYS:
         columns, body = _birthdays(rows, first, last)
+        note = _("Nur Personen, die der Weitergabe ihres Geburtstags zugestimmt haben.")
+    elif kind == ROUND_BIRTHDAYS:
+        columns, body = _birthdays(rows, first, last, only_round=True)
         note = _("Nur Personen, die der Weitergabe ihres Geburtstags zugestimmt haben.")
     elif kind == ANNIVERSARIES:
         columns, body = _anniversaries(db, rows, first, last)
@@ -392,9 +473,10 @@ def build_list(
         columns=columns,
         rows=tuple(body),
         note=note,
-        first=first if period else None,
-        last=last if period else None,
+        first=first if period or chosen else None,
+        last=last if period or chosen else None,
         on=day,
+        year=chosen,
     )
 
 
@@ -411,12 +493,15 @@ def _cell(value: str) -> str:
 def to_csv(table: ListTable) -> str:
     """Writes a list as CSV for spreadsheets and mail merge.
 
-    :param table: The list.
+    :param table: The list; its groups become the first column.
     :return: Semicolon separated text in UTF-8 with a byte order mark, so Excel reads the umlauts.
     """
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow([_cell(str(column)) for column in table.columns])
-    for row in table.rows:
-        writer.writerow([_cell(cell) for cell in row])
+    head = [table.group_label] if table.groups else []
+    writer.writerow([_cell(str(column)) for column in (*head, *table.columns)])
+    for title, rows in table.sections:
+        first = [title] if table.groups else []
+        for row in rows:
+            writer.writerow([_cell(cell) for cell in (*first, *row)])
     return "\ufeff" + buffer.getvalue()

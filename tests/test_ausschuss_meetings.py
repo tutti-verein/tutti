@@ -25,11 +25,14 @@ from tests.factories import (
 from tutti.models import (
     AttendanceStatus,
     CommitteeAttendance,
+    CommitteeOffice,
     CommitteeSeat,
     CommitteeSection,
     Group,
+    MeetingKind,
     MeetingStatus,
     ObjectEvent,
+    QuorumMode,
     Role,
 )
 from tutti.modules.ausschuss.common import CommitteeError, Person
@@ -47,8 +50,10 @@ from tutti.modules.ausschuss.meetings import (
     delete_section,
     expect_seats,
     may_answer,
+    plan_meeting,
     remove_attendance,
     set_attendance,
+    set_own_attendance,
     update_meeting,
 )
 
@@ -390,3 +395,67 @@ def test_may_answer_follows_the_seat_on_the_day_or_the_list(
     assert may_answer(db_session, meeting, listed)
     assert not may_answer(db_session, meeting, former)
     assert not may_answer(db_session, meeting, outsider)
+
+
+def _offices(db: Session, group: Group) -> tuple[CommitteeOffice, CommitteeOffice]:
+    """Creates an office of the committee and one outside it.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: Treasurer (in the committee) and auditor (not in it).
+    """
+    treasurer = CommitteeOffice(group_id=group.id, name="Kassier")
+    auditor = CommitteeOffice(
+        group_id=group.id, name="Kassenprüfer", in_committee=False, position=1
+    )
+    db.add_all([treasurer, auditor])
+    db.commit()
+    return treasurer, auditor
+
+
+@pytest.mark.parametrize("kind", [MeetingKind.COMMITTEE, MeetingKind.GENERAL_ASSEMBLY])
+def test_auditors_are_not_expected(db_session: Session, group: Group, kind: MeetingKind) -> None:
+    """Only offices of the committee count, a person with both kinds is listed once (#1448)."""
+    treasurer, auditor = _offices(db_session, group)
+    both = add_member(db_session, group, make_user(db_session, "Anna"), Role.MEMBER)
+    db_session.add_all(
+        [
+            CommitteeSeat(group_id=group.id, membership_id=both.id, office_id=auditor.id),
+            CommitteeSeat(
+                group_id=group.id, membership_id=both.id, office_id=treasurer.id, position=1
+            ),
+            CommitteeSeat(group_id=group.id, name="Prüferin", office_id=auditor.id, position=2),
+            CommitteeSeat(group_id=group.id, name="Ohne Amt", position=3),
+        ]
+    )
+    template = make_template(db_session, group)
+    template.kind = kind
+    template.quorum_mode = QuorumMode.ANY
+    db_session.commit()
+
+    meeting = plan_meeting(db_session, group, MeetingValues(day=DAY, title="Sitzung"), template)
+
+    listed = db_session.scalars(
+        select(CommitteeAttendance).where(CommitteeAttendance.meeting_id == meeting.id)
+    ).all()
+    assert meeting.kind == kind
+    assert [(entry.membership_id, entry.name) for entry in listed] == [(both.id, None)]
+
+
+def test_an_auditor_answers_only_when_on_the_list(db_session: Session, group: Group) -> None:
+    """A seat outside the committee alone does not let somebody enter themselves (#1448)."""
+    _treasurer, auditor = _offices(db_session, group)
+    member = add_member(db_session, group, make_user(db_session, "Berta"), Role.MEMBER)
+    db_session.add(CommitteeSeat(group_id=group.id, membership_id=member.id, office_id=auditor.id))
+    db_session.commit()
+    meeting = make_committee_meeting(db_session, group)
+
+    assert not may_answer(db_session, meeting, member)
+    with pytest.raises(CommitteeError):
+        set_own_attendance(db_session, group, meeting, member, AttendanceStatus.PRESENT)
+
+    set_attendance(
+        db_session, group, meeting, Person(membership_id=member.id), AttendanceStatus.GUEST
+    )
+    entry = set_own_attendance(db_session, group, meeting, member, AttendanceStatus.PRESENT)
+    assert entry.status == AttendanceStatus.PRESENT

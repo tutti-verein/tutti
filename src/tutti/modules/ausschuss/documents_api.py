@@ -116,6 +116,10 @@ class CommitteeRecipientOut(ResponseModel):
 
     membership_id: uuid.UUID
     name: str = Field(description="Name as the line-up shows it")
+    in_committee: bool = Field(
+        description="Whether the person belongs to the committee on that day; `false` for "
+        "example for auditors, whom the web app offers but does not preselect",
+    )
 
 
 class CommitteeRecipientsOut(ResponseModel):
@@ -404,7 +408,11 @@ def list_recipients(
     return CommitteeRecipientsOut(
         what=what_to_send(meeting),
         recipients=[
-            CommitteeRecipientOut(membership_id=person.membership_id, name=person.name)
+            CommitteeRecipientOut(
+                membership_id=person.membership_id,
+                name=person.name,
+                in_committee=person.in_committee,
+            )
             for person in committee_recipients(db, ctx.group, meeting)
         ],
     )

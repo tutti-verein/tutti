@@ -90,7 +90,7 @@ def test_member_without_own_things_has_no_mine_area(
 
     # Personal tiles with figures (issued equipment, own tasks) appear only when there is something;
     # the plain tile of each entry of "Für mich" is always there (#735)
-    assert keys(body)["mine"] == ["folder"]
+    assert keys(body)["mine"] == ["folder", "my-part-requests"]
     assert keys(body)["music"] == [
         "scores",
         "score-sets",
@@ -165,7 +165,7 @@ def test_issued_equipment_shows_under_mine_after_the_module_areas(
     body = client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
 
     # The tile with the count replaces the plain "Meine Ausrüstung" tile, no duplicate (#735)
-    assert keys(body)["mine"] == ["folder", "inventory-mine"]
+    assert keys(body)["mine"] == ["folder", "my-part-requests", "inventory-mine"]
     assert list(keys(body))[0] == "mine"
     assert "music" in keys(body)
 
@@ -190,7 +190,7 @@ def test_hidden_equipment_tile_stays_hidden_with_and_without_count(
             client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
         ).get("mine", [])
 
-    assert mine() == ["folder"]
+    assert mine() == ["folder", "my-part-requests"]
     item = make_inventory_item(db_session, group, "Tuba")
     record_loan(
         db_session,
@@ -202,7 +202,7 @@ def test_hidden_equipment_tile_stays_hidden_with_and_without_count(
         issued_on=today() - timedelta(days=30),
     )
     db_session.commit()
-    assert mine() == ["folder"]
+    assert mine() == ["folder", "my-part-requests"]
 
 
 def test_tile_without_description_has_none_in_english(

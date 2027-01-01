@@ -1,29 +1,78 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Who works in a database session, for the events written in it.
+"""Who works in a database session and from where, for the events written in it.
 
 Separate from ``service`` so ``tutti.access`` can set the actor without an import cycle.
 ``anonymous_actor`` hides the actor while an event goes into the history of another group, so
-that group never learns the name of a member it does not have.
+that group never learns the name of a member it does not have. The origin (#1458) belongs to the
+request and not to the member: ``get_db`` notes it for every session of a request, so a change
+through a public link has one as well. Sessions of the worker and the nightly jobs have none.
 """
 
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from fastapi import Request
 from sqlalchemy.orm import Session
 
-from tutti.models import User
+from tutti.models import Group, User
+from tutti.models.history import EventOrigin
 
-# Key in ``Session.info``
+# Keys in ``Session.info``
 ACTOR_KEY = "tutti.history.actor"
+ORIGIN_KEY = "tutti.history.origin"
+GROUP_KEY = "tutti.history.group"
+
+API_PREFIX = "/api/"
 
 
-def set_actor(db: Session, user: User) -> None:
+def note_origin(db: Session, request: Request) -> None:
+    """Remembers where the changes of this session come from.
+
+    The MCP server calls the API inside its own process and marks its app
+    (``app.state.for_assistant``). Nothing in a request can claim an origin.
+
+    :param db: Database session of the request.
+    :param request: The request.
+    """
+    if getattr(request.app.state, "for_assistant", False):
+        origin = EventOrigin.ASSISTANT
+    elif request.url.path.startswith(API_PREFIX):
+        origin = EventOrigin.APP
+    else:
+        origin = EventOrigin.WEB
+    db.info[ORIGIN_KEY] = origin
+
+
+def set_actor(db: Session, user: User, group: Group | None = None) -> None:
     """Remembers who works in this session, for every event written in it.
 
     :param db: Database session of the request.
     :param user: The logged-in user.
+    :param group: The group they work in; changes of what belongs to the whole club stand in its
+        log.
     """
     db.info[ACTOR_KEY] = (user.id, user.display_name)
+    if group is not None:
+        db.info[GROUP_KEY] = group.id
+
+
+def origin_of(db: Session) -> EventOrigin | None:
+    """Tells where the changes of this session come from.
+
+    :param db: Database session.
+    :return: The origin, ``None`` for a job.
+    """
+    return db.info.get(ORIGIN_KEY)
+
+
+def group_of_session(db: Session) -> uuid.UUID | None:
+    """Tells in which group the changes of this session are made.
+
+    :param db: Database session.
+    :return: Id of the group, ``None`` for a job or a page of the whole account.
+    """
+    return db.info.get(GROUP_KEY)
 
 
 @contextmanager

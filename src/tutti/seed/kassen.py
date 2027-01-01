@@ -39,9 +39,10 @@ from tutti.models import (
 from tutti.modules.organisation import cash, drinks
 from tutti.modules.organisation.access import CASH, OWN, READ
 from tutti.modules.organisation.service import Person, ProjectValues, create_project
+from tutti.seed.change_log import acting_as
 from tutti.seed.language import english
 from tutti.seed.members import SUBJECT_PREFIX
-from tutti.seed.organisation import _acting_as, _local, say
+from tutti.seed.organisation import _local, say
 from tutti.seed.samples import photo_jpeg
 
 # Texts in German and English, picked by the language of the group
@@ -149,7 +150,7 @@ class _Crew:
         :param note: Note of the count.
         """
         day = today() - timedelta(days=EVENT_DAY)
-        with _acting_as(self.db, self.members, 2):
+        with acting_as(self.db, self.members, 2):
             cash.save_count(
                 self.db,
                 self.context(2),
@@ -170,7 +171,7 @@ class _Crew:
         :param indexes: Places of the members in ``members``; the second one closes it.
         """
         for index in indexes:
-            with _acting_as(self.db, self.members, index):
+            with acting_as(self.db, self.members, index):
                 cash.confirm(
                     self.db, self.context(index), self.settings, register, register.version
                 )
@@ -244,7 +245,7 @@ def seed_cash_registers(
         :param people: Places of the responsible members.
         :return: The register.
         """
-        with _acting_as(db, crew.members, 0):
+        with acting_as(db, crew.members, 0):
             return cash.create_register(
                 db,
                 group,
@@ -265,7 +266,7 @@ def seed_cash_registers(
     counter = register(event, "counter", [("food", FOOD_LEDGER), ("drinks", DRINKS_LEDGER)], 2, 4)
     crew.count(counter, CashCountKind.FLOAT, FLOAT, 17)
     crew.count(counter, CashCountKind.SKIM, {5000: 4, 2000: 10}, 20, text["skim"])
-    with _acting_as(db, crew.members, 4):
+    with acting_as(db, crew.members, 4):
         cash.save_expense(
             db,
             crew.context(4),
@@ -283,7 +284,7 @@ def seed_cash_registers(
     )
     income = cash.result_of(counter).income
     drinks_share = Decimal("402.50")
-    with _acting_as(db, crew.members, 4):
+    with acting_as(db, crew.members, 4):
         food, bar = counter.lines
         cash.split_income(
             db, counter, {food.id: income - drinks_share, bar.id: drinks_share}, text["basis"]
@@ -303,9 +304,9 @@ def seed_cash_registers(
     if coming is not None:
         register(coming, "kitchen", [("food", FOOD_LEDGER)], 2, 3)
         bar_register = register(coming, "bar", [("drinks", DRINKS_LEDGER)], 4)
-        with _acting_as(db, crew.members, 0):
+        with acting_as(db, crew.members, 0):
             _seed_articles(db, coming, bar_register.id, None)
-    with _acting_as(db, crew.members, 4):
+    with acting_as(db, crew.members, 4):
         _seed_consumption(db, event, _seed_articles(db, event, counter.id, bar.id), text)
 
 

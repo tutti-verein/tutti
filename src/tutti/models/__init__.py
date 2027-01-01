@@ -84,6 +84,7 @@ from tutti.models.accounting_audit import (
     AuditMarkState,
     AuditSampleKind,
 )
+from tutti.models.address import Address
 from tutti.models.base import Base
 from tutti.models.calendar_feed import CalendarFeed
 from tutti.models.catalog import (
@@ -148,6 +149,11 @@ from tutti.models.committee import (
     SignatureRole,
     TopicStatus,
 )
+from tutti.models.committee_letters import (
+    CommitteeLetter,
+    CommitteeLetterRecipient,
+    CommitteeLetterTemplate,
+)
 from tutti.models.folder_export import FolderExport, FolderExportFormat, FolderExportStatus
 from tutti.models.group import (
     ASSIGNABLE_ROLES,
@@ -192,6 +198,7 @@ from tutti.models.inventory import (
 from tutti.models.link import ObjectLink
 from tutti.models.loan import Loan, RecipientKind
 from tutti.models.loan_terms import LoanTerms
+from tutti.models.part_request import PartRequest, PartRequestReason, PartRequestStatus
 from tutti.models.planning import (
     CashCountKind,
     CashRegisterStatus,
@@ -264,6 +271,8 @@ from tutti.models.register import (
     HonourBasis,
     HonourIssuer,
     HonourState,
+    ListColumnKind,
+    ListGrouping,
     MandateFields,
     PaymentMethod,
     RegisterAccessLink,
@@ -279,9 +288,13 @@ from tutti.models.register import (
     RegisterFieldValue,
     RegisterFunctionPeriod,
     RegisterHonour,
+    RegisterHonourCondition,
+    RegisterHonourOffice,
     RegisterImportMatch,
     RegisterInstrument,
     RegisterMandate,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -324,6 +337,7 @@ from tutti.models.user import OnboardingState, User
 from tutti.models.value_list import ValueList
 
 __all__ = [
+    "Address",
     "AccountingAuditLog",
     "AccountingAuditSample",
     "AccountingAuditMark",
@@ -402,6 +416,9 @@ __all__ = [
     "CommitteeDocument",
     "CommitteeItem",
     "CommitteeItemLink",
+    "CommitteeLetter",
+    "CommitteeLetterRecipient",
+    "CommitteeLetterTemplate",
     "CommitteeMeeting",
     "CommitteeMeetingVersion",
     "CommitteeRubric",
@@ -501,6 +518,9 @@ __all__ = [
     "ObjectLink",
     "OnboardingState",
     "PageTextSource",
+    "PartRequest",
+    "PartRequestReason",
+    "PartRequestStatus",
     "Piece",
     "PlanningAttachment",
     "PlanningBringCategory",
@@ -554,6 +574,8 @@ __all__ = [
     "ProjectStatus",
     "RequestStatus",
     "RecipientKind",
+    "ListColumnKind",
+    "ListGrouping",
     "RegisterAccessLink",
     "RegisterBankAccess",
     "RegisterSyncDeletion",
@@ -565,6 +587,8 @@ __all__ = [
     "RegisterFieldValue",
     "RegisterFunctionPeriod",
     "RegisterHonour",
+    "RegisterHonourCondition",
+    "RegisterHonourOffice",
     "RegisterImportMatch",
     "RegisterInstrument",
     "RegisterPerson",
@@ -581,6 +605,8 @@ __all__ = [
     "MandateFields",
     "RegisterCreditor",
     "RegisterMandate",
+    "RegisterOwnList",
+    "RegisterOwnListColumn",
     "RegisterFeeCharge",
     "RegisterFeeCoverage",
     "RegisterFeeDebit",

@@ -879,6 +879,11 @@ textarea.form-control { min-height: auto; }
 .nw-note { padding: 10px 14px; }
 .nw-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--nw-text-muted); }
 .nw-note p { margin: 4px 0 0; white-space: pre-line; }
+/* Entry of the change log (#1458): a long name breaks and leaves the time its place beside the first line */
+.nw-log-head { align-items: flex-start; }
+.nw-log-head strong { min-width: 0; color: var(--nw-text); overflow-wrap: anywhere; }
+.nw-log-head small { flex: none; }
+.nw-log-event { margin-top: 4px; overflow-wrap: anywhere; }
 .nw-history-changes { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .nw-danger-link { color: var(--bs-danger-text-emphasis); padding: 0; }
 
@@ -2332,6 +2337,15 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-request-status { flex-wrap: nowrap; align-items: center; }
 .nw-request-status .form-select { width: auto; min-width: 9em; }
 .nw-request { scroll-margin-top: 72px; }
+/* Printed parts asked for (#1467): on phones the text has the width of the row, status and buttons always share the
+   line below it, whatever the length of the status */
+.nw-part-request { flex-wrap: wrap; }
+.nw-part-request > .nw-grow { flex: 1 1 calc(100% - 3rem); overflow-wrap: anywhere; }
+.nw-part-request > .nw-list-badges { flex-direction: row; flex-wrap: wrap; align-items: center; margin-right: auto; }
+@media (min-width: 768px) {
+  .nw-part-request > .nw-grow { flex: 1 1 14rem; }
+  .nw-part-request > .nw-list-badges { flex-direction: column; align-items: flex-end; margin-right: 0; }
+}
 /* Shift plan of a project (#541): a grid per day with a column per area and a row per shift block. The table scrolls
    inside its frame on narrow screens; each cell holds one box per shift with its people, placeholders and a dashed
    "?" for every open place. Area colours only come from the chart and accent tokens. */
@@ -2824,6 +2838,18 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-contact-row > .nw-grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 /* Labels that wrap their field fill the column, so the field gets the full width */
 .nw-contact-line label { display: block; width: 100%; }
+
+/* Columns of a list the club makes itself (#1439): a line per column with its buttons beside it, below it on phones */
+.nw-own-columns { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.nw-own-column { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 10px 12px; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); background: var(--nw-bg); }
+.nw-own-column-fields { flex: 1 1 16rem; min-width: 0; display: grid; gap: 8px; }
+.nw-own-column-fields label { display: block; }
+.nw-own-column-fields label[hidden] { display: none; }
+.nw-own-column-buttons { display: flex; gap: 6px; }
+.nw-own-column-buttons .nw-icon-btn { min-width: var(--nw-touch); min-height: var(--nw-touch); }
+/* Heading of a group inside a table */
+.nw-table-group > th { background: var(--nw-bg-3); }
+.nw-table-group > th > .nw-count { margin: 0 0 0 6px; font-weight: 400; }
 
 /* Member list (#716): badges sit in their own line below the name instead of covering it, the
    name column of the table keeps a minimum width so names do not break per word */

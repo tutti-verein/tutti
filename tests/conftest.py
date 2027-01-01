@@ -18,7 +18,7 @@ test of the module runs in a savepoint inside it that is rolled back afterwards 
 import os
 import shutil
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
@@ -28,7 +28,7 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.engine import make_url
@@ -42,6 +42,7 @@ from tests.skip_guard import (  # noqa: F401
 )
 from tutti.config import Settings
 from tutti.db import SETTINGS, get_db
+from tutti.history.actor import note_origin
 from tutti.main import apply_settings, create_app
 from tutti.schema import upgrade_to_head
 
@@ -429,6 +430,20 @@ def settings(database_url: str, tmp_path: Path, migrated_engine: Engine) -> Sett
     return build_settings(database_url, tmp_path / "data")
 
 
+def with_origin(db_session: Session) -> Callable[[Request], Session]:
+    """Hands one session to every request and notes where it comes from, as ``get_db`` does.
+
+    :param db_session: Session of the test.
+    :return: Override for ``get_db``.
+    """
+
+    def override(request: Request) -> Session:
+        note_origin(db_session, request)
+        return db_session
+
+    return override
+
+
 @dataclass(frozen=True)
 class SharedApp:
     """The app built once per worker, with what a test may change on it as it was built.
@@ -482,7 +497,7 @@ class SharedApp:
         """
         app = self.restore(settings)
         app.dependency_overrides.clear()
-        app.dependency_overrides[get_db] = lambda: db_session
+        app.dependency_overrides[get_db] = with_origin(db_session)
         # As the session factory of the app does it, names the file store for the session events
         db_session.info[SETTINGS] = settings
         return app

@@ -15,6 +15,11 @@
     {% endfor %}
   </select>
   <div class="form-text">{{ _("Danach richten sich Austritt, Löschfrist, Statistik und Ehrungen, nicht nach dem Namen.") }}</div>
+  <div class="form-check mt-3">
+    <input class="form-check-input" type="checkbox" id="values-other-club-{{ row_id }}" name="other_club" value="1" {% if value and value.other_club %}checked{% endif %} aria-describedby="values-other-club-help-{{ row_id }}">
+    <label class="form-check-label" for="values-other-club-{{ row_id }}">{{ _("Zeit in einem anderen Verein") }}</label>
+  </div>
+  <div class="form-text" id="values-other-club-help-{{ row_id }}">{{ _("Für frühere Jahre in einem anderen Verein desselben Verbands. Sie zählen für Ehrungen, außer bei denen mit „Nur Zeit im eigenen Verein“.") }}</div>
   {% endif %}
   {% if kind.value == "area" %}
   <label class="form-label mt-3" for="values-group-{{ row_id }}">{{ _("Gruppe (optional)") }}</label>
@@ -87,6 +92,9 @@
       </small>
       {% if item.meaning and item.meaning in meanings %}
       <small class="d-block nw-muted">{{ _("Bedeutung") }}: {{ _(meanings[item.meaning]) }}</small>
+      {% endif %}
+      {% if item.other_club %}
+      <small class="d-block nw-muted">{{ _("Zeit in einem anderen Verein") }}</small>
       {% endif %}
       {% if item.association_name %}
       <small class="d-block nw-muted">{{ _("Beim Verband: %(name)s", name=item.association_name) }}</small>

@@ -21,6 +21,8 @@ from tutti.models import AccountState, Group, Membership, Role, User
 
 BASE = "/g/beispiel"
 EDIT = f"{BASE}/overview/edit"
+# Every block a Notenwart with the modules of the tests has, in the usual order
+ALL_BLOCKS = ["tasks", "shifts", "part-requests", "receipts", "my-part-requests", "folder"]
 
 
 @pytest.fixture
@@ -213,7 +215,7 @@ def test_edit_page_lists_all_blocks_with_labelled_controls(logged_in: TestClient
     """Also the empty blocks are listed; every one has buttons with a speaking name."""
     page = logged_in.get(EDIT).text
 
-    assert block_ids(page) == ["tasks", "shifts", "receipts", "folder"]
+    assert block_ids(page) == ALL_BLOCKS
     assert re.search(r'id="block-tasks-up"[^>]*aria-label="Aufgaben nach oben"[^>]* disabled', page)
     assert re.search(r'id="block-tasks-down"(?![^>]* disabled)', page)
     assert re.search(r'id="block-folder-down"[^>]* disabled', page)
@@ -226,12 +228,12 @@ def test_moving_a_block_changes_the_start_page(
     logged_in: TestClient, member: User, db_session: Session, open_things: None
 ) -> None:
     """The edit page jumps back to the moved block and the start page follows the order."""
-    for _step in range(3):
+    for _step in ALL_BLOCKS[:-1]:
         response = act(logged_in, "block/move", block="folder", direction="up")
 
     assert response.status_code == 303
     assert response.headers["location"] == f"{EDIT}#block-folder"
-    assert block_ids(logged_in.get(EDIT).text) == ["folder", "tasks", "shifts", "receipts"]
+    assert block_ids(logged_in.get(EDIT).text) == ["folder", *ALL_BLOCKS[:-1]]
     assert shown_blocks(logged_in.get(BASE).text) == ["folder", "tasks"]
     assert stored(db_session, member) is not None
 

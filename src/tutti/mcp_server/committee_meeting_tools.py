@@ -43,11 +43,23 @@ from tutti.mcp_server.inventory_common import DELETE, done, plan, refuse
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 from tutti.mcp_server.paging import read_all
 from tutti.mcp_server.people import People
-from tutti.models import AttendanceStatus
+from tutti.models import AttendanceStatus, MeetingKind
 from tutti.modules.ausschuss.assembly_api import ElectionCandidateInput
 from tutti.modules.ausschuss.assembly_rules_api import AssemblyRulesInput
-from tutti.modules.ausschuss.common import MAX_NAME, CommitteeError, check_times
+from tutti.modules.ausschuss.common import (
+    MAX_NAME,
+    CastingVoteUsed,
+    CommitteeError,
+    RulesFixed,
+    check_times,
+)
 from tutti.modules.ausschuss.meetings_api import HeadCount
+from tutti.modules.ausschuss.quorum import Rules, checked_rules, require_open_quorum, rules_for
+from tutti.modules.ausschuss.quorum_api import (
+    CommitteeRulesInput,
+    CommitteeRulesOut,
+    merged_rules,
+)
 
 BASE = "/committee"
 # Statuses a call of ``set_meeting_status`` may name; closing (`final`) stays with a member
@@ -151,6 +163,29 @@ def refuse_locked(meeting: dict[str, Any]) -> None:
             f"Das Protokoll „{meeting['title']}“ ist abgeschlossen (Status {meeting['status']}) "
             "und wird nicht geändert. Zum Ändern muss es ein Mitglied in Tutti wieder öffnen.",
         )
+
+
+def refuse_rules(
+    meeting: dict[str, Any], rules: CommitteeRulesInput, assembly: AssemblyRulesInput | None
+) -> None:
+    """Refuses a dry run on rules the meeting cannot take, as the API would answer (#1449).
+
+    :param meeting: A meeting of the API, not in signing or final.
+    :param rules: Rules sent; the fields left out stay as they are in the meeting.
+    :param assembly: Kind sent in the same call, it decides whether a share is possible.
+    :raises ToolError: 409 for a meeting that is not planned, 422 for a rule that is not possible.
+    """
+    if meeting["status"] != "planned":
+        raise refuse(409, str(RulesFixed()))
+    held = CommitteeRulesOut.model_validate(meeting["rules"])
+    kind = MeetingKind(meeting["kind"])
+    if assembly is not None and assembly.kind is not None:
+        kind = assembly.kind
+    base = Rules(**{**held.model_dump(), "signature_lines": tuple(held.signature_lines)})
+    try:
+        require_open_quorum(kind, checked_rules(merged_rules(rules_for(kind, base), rules)))
+    except CommitteeError as error:
+        raise refuse(422, str(error)) from error
 
 
 def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
@@ -312,6 +347,7 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
     ) -> Any:
         """Show who the agenda or the minutes of a meeting could be sent to: what would be sent
         and the people of the line-up with an address who may read it (needs ausschuss.schreiben).
+        `in_committee` is false for those outside the committee, such as auditors.
         Answers 409 `mail_not_configured` without a mail relay. Sending itself is done by a member
         in Tutti, never by the assistant."""
         return await read(ctx, group, f"/meetings/{meeting_id}/recipients")
@@ -487,13 +523,21 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         guests: Annotated[
             HeadCount | None, Field(ge=0, description="General meeting: guests")
         ] = None,
+        rules: Annotated[
+            CommitteeRulesInput | None,
+            Field(
+                description="Rules of procedure of this meeting (quorum, majority, casting vote, "
+                "chair, lines to sign); only while it is planned, fields left out stay"
+            ),
+        ] = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Change a meeting of the committee (Sitzung); fields left out stay. A new day moves it.
         A dry run by default: it shows before and after and writes nothing; dry_run=false writes
-        (needs ausschuss.schreiben). Closed minutes are refused (409). The day the invitation to a
-        general meeting was published (`published_on`) is not set by the assistant: it matters
-        legally and a member enters it in Tutti."""
+        (needs ausschuss.schreiben, `rules` needs ausschuss.vorlagen instead). Closed minutes are
+        refused (409), and so are `rules` of a meeting that is no longer planned. The day the
+        invitation to a general meeting was published (`published_on`) is not set by the
+        assistant: it matters legally and a member enters it in Tutti."""
         meeting = await meeting_of(ctx, group, meeting_id)
         body: dict[str, Any] = {}
         for key, value in (
@@ -538,6 +582,8 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
                 body[f"{prefix}_name"] = (
                     person["name"] if person and not person["membership_id"] else None
                 )
+        if rules is not None and rules.model_fields_set:
+            body["rules"] = rules.model_dump(mode="json", exclude_unset=True)
         if not body:
             raise ToolError("Nichts zu ändern: mindestens ein Feld angeben.")
         try:
@@ -553,6 +599,14 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
             raise refuse(422, str(error)) from error
         if dry_run:
             refuse_locked(meeting)
+            if rules is not None and "rules" in body:
+                refuse_rules(meeting, rules, assembly)
+                if rules.casting_vote is False:
+                    minutes = await read(ctx, group, f"/meetings/{meeting_id}/minutes")
+                    if any(
+                        (each["casting_vote"] or {}).get("used") for each in minutes["decisions"]
+                    ):
+                        raise refuse(409, str(CastingVoteUsed()))
             shown = {
                 key: {"from": meeting.get(key), "to": value}
                 for key, value in body.items()
@@ -566,6 +620,11 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
                         or (body[f"{prefix}_membership_id"] and "Mitglied")
                         or None,
                     }
+            if "rules" in body:
+                shown["rules"] = {
+                    name: {"from": meeting["rules"][name], "to": value}
+                    for name, value in body["rules"].items()
+                }
             others = {
                 key: value
                 for key, value in body.items()
@@ -904,7 +963,8 @@ def register_committee_meeting_tools(server: MCPServer, call: CallApi) -> None:
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
         """Say for the signed-in member whether they come to a planned or running meeting, come
-        online or are excused (the answer to the invitation); only for a person of the line-up.
+        online or are excused (the answer to the invitation); only for a member of the
+        committee or a person on the list.
         A dry run by default; dry_run=false writes."""
         meeting = await meeting_of(ctx, group, meeting_id)
         if dry_run:

@@ -1962,3 +1962,219 @@ msgstr "The duration can be at most {limit} minutes."
 #: modules/noten/catalog/service.py
 msgid "Stichwort"
 msgstr "Keyword"
+
+msgid "Fehlende Noten"
+msgstr "Missing parts"
+
+msgid "Meine Notenanfragen"
+msgstr "My part requests"
+
+msgid "Noten, die du auf Papier brauchst, und wie weit sie sind."
+msgstr "Parts you need on paper, and how far they are."
+
+msgid "Welche Noten einzelne Musiker auf Papier brauchen."
+msgstr "Which parts individual musicians need on paper."
+
+msgid "Den Notensatz gibt es nicht."
+msgstr "There is no such score set."
+
+msgid "Das Mitglied gibt es nicht."
+msgstr "There is no such member."
+
+msgid "Zu diesen Anfragen gibt es im Archiv keine PDF der Stimme."
+msgstr "The archive has no PDF of the part for these requests."
+
+msgid "Die Stimmen sind zusammen zu groß für eine PDF. Wähl weniger Anfragen aus."
+msgstr "The parts are too large together for one PDF. Choose fewer requests."
+
+msgid "%(count)s Notenanfrage mit gleichem Namen"
+msgid_plural "%(count)s Notenanfragen mit gleichem Namen"
+msgstr[0] "%(count)s part request with the same name"
+msgstr[1] "%(count)s part requests with the same name"
+
+msgid "%(count)s Notenanfrage"
+msgid_plural "%(count)s Notenanfragen"
+msgstr[0] "%(count)s part request"
+msgstr[1] "%(count)s part requests"
+
+msgid "Notenanfragen"
+msgstr "Part requests"
+
+msgid "Sie werden gelöscht."
+msgstr "They are deleted."
+
+msgid "Der Name ist gleich, eine Verbindung zur Mitgliederkartei gibt es nicht. Diese Anfragen werden nicht automatisch geändert, bitte selbst prüfen."
+msgstr "The name is the same, there is no link to the member register. These requests are not changed automatically, please check them yourself."
+
+msgid "%(num)s Stimme eingetragen."
+msgid_plural "%(num)s Stimmen eingetragen."
+msgstr[0] "%(num)s part entered."
+msgstr[1] "%(num)s parts entered."
+
+msgid "Anfrage zurückgezogen."
+msgstr "Request withdrawn."
+
+msgid "%(num)s Anfrage geändert."
+msgid_plural "%(num)s Anfragen geändert."
+msgstr[0] "%(num)s request changed."
+msgstr[1] "%(num)s requests changed."
+
+msgid "Bitte wähl mindestens eine Anfrage aus."
+msgstr "Please choose at least one request."
+
+msgid "Anfrage gelöscht."
+msgstr "Request deleted."
+
+msgid "Diese Stimme gibt es nicht."
+msgstr "There is no such part."
+
+msgid "Bitte gib an, wer die Noten braucht."
+msgstr "Please say who needs the music."
+
+msgid "Bitte gib das Stück an."
+msgstr "Please name the piece."
+
+msgid "Bitte wähl mindestens ein Stück aus."
+msgstr "Please choose at least one piece."
+
+msgid "Die Bemerkung"
+msgstr "The remark"
+
+msgid "Es sind höchstens {max} offene Anfragen je Person möglich."
+msgstr "At most {max} open requests per person are possible."
+
+msgid "„{title}“ ist in dieser Stimme schon angefragt."
+msgstr "“{title}” is already requested in this part."
+
+msgid "Noten verloren"
+msgstr "Music lost"
+
+msgid "Kann nicht selbst drucken"
+msgstr "Cannot print at home"
+
+msgid "Nie bekommen"
+msgstr "Never received"
+
+msgid "Anderer Grund"
+msgstr "Other reason"
+
+msgid "Liegt bereit"
+msgstr "Ready for pickup"
+
+msgid "Die Nachricht"
+msgstr "The message"
+
+msgid "Bitte schreib dazu, warum es nicht geht."
+msgstr "Please add why it is not possible."
+
+msgid "Der Notenwart hat die Anfrage schon bearbeitet."
+msgstr "The music librarian has already dealt with the request."
+
+msgid "Notenanfrage"
+msgstr "Part request"
+
+msgid "Nachricht"
+msgstr "Message"
+
+msgid "angefragt"
+msgstr "requested"
+
+msgid "schon angefragt"
+msgstr "already requested"
+
+msgid "Stimme: %(label)s"
+msgstr "Part: %(label)s"
+
+msgid "Fehlende Noten eintragen"
+msgstr "Enter missing parts"
+
+msgid "Papiernoten anfragen"
+msgstr "Request printed parts"
+
+msgid "Mitglieder sehen die Anfrage unter „Meine Notenanfragen“. Ein anderer Name geht auch."
+msgstr "Members see the request under “My part requests”. Another name works too."
+
+msgid "Anfragen"
+msgstr "Request"
+
+msgid "Aus dem Archiv wählen oder den Titel frei eintragen."
+msgstr "Choose from the archive or enter any title."
+
+msgid "Wie im Profil"
+msgstr "As in the profile"
+
+msgid "Stimme nicht angegeben"
+msgstr "Part not given"
+
+msgid "Keine Anfrage gefunden."
+msgstr "No request found."
+
+msgid "Niemand wartet auf Noten."
+msgstr "Nobody is waiting for music."
+
+msgid "Trag ein, was ein Musiker verloren hat. Mitglieder fragen auch selbst an: auf der Seite eines Notensatzes, in „Meine Mappe“ oder unter „Meine Notenanfragen“."
+msgstr "Enter what a musician has lost. Members also ask themselves: on the page of a score set, in “My folder” or under “My part requests”."
+
+msgid "Offen und bereit"
+msgstr "Open and ready"
+
+msgid "Steht beim Musiker neben dem Status, z. B. wo die Noten liegen. Beim Ablehnen nötig."
+msgstr "The musician sees it next to the status, e.g. where the music lies. Needed when rejecting."
+
+msgid "Musiker oder Stück suchen"
+msgstr "Search musician or piece"
+
+msgid "Gliedern nach"
+msgstr "Group by"
+
+msgid "%(num)s Anfrage"
+msgid_plural "%(num)s Anfragen"
+msgstr[0] "%(num)s request"
+msgstr[1] "%(num)s requests"
+
+msgid "%(num)s Stimme drucken"
+msgid_plural "%(num)s Stimmen drucken"
+msgstr[0] "Print %(num)s part"
+msgstr[1] "Print %(num)s parts"
+
+msgid "%(what)s auswählen"
+msgstr "Select %(what)s"
+
+msgid "vom %(date)s"
+msgstr "of %(date)s"
+
+msgid "eingetragen von %(name)s"
+msgstr "entered by %(name)s"
+
+msgid "keine PDF im Archiv"
+msgstr "no PDF in the archive"
+
+msgid "Status ändern …"
+msgstr "Change status …"
+
+msgid "Stimme drucken"
+msgstr "Print part"
+
+msgid "Anfrage „%(what)s“ löschen?"
+msgstr "Delete the request “%(what)s”?"
+
+msgid "Notenwart: %(text)s"
+msgstr "Music librarian: %(text)s"
+
+msgid "Anfrage zu „%(title)s“ zurückziehen?"
+msgstr "Withdraw the request for “%(title)s”?"
+
+msgid "Zurückziehen"
+msgstr "Withdraw"
+
+msgid "Du hast nichts angefragt."
+msgstr "You have not requested anything."
+
+msgid "Fehlt dir ein Notenblatt oder kannst du nicht selbst drucken? Frag es hier an, dann besorgt es der Notenwart."
+msgstr "Is a part missing, or can you not print it yourself? Request it here and the music librarian gets it for you."
+
+msgid "Papiernoten angefragt"
+msgstr "Printed parts requested"
+
+msgid "Eine der Anfragen gibt es nicht mehr. Bitte wähl neu aus."
+msgstr "One of the requests no longer exists. Please select again."

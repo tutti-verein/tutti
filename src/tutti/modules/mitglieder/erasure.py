@@ -350,12 +350,14 @@ def erase_person(
         detach_user(db, person, Actor.of(ctx.user), ctx.group, held)
     for model in (*PERSONAL_ROWS, RegisterChangeNotice, RegisterImportMatch):
         db.execute(delete(model).where(model.person_id == person.id))
-    db.execute(
-        delete(RegisterRelation).where(
+    # Row by row: who loses a guardian gets a new change number (``events``, #1425)
+    for relation in db.scalars(
+        select(RegisterRelation).where(
             (RegisterRelation.person_a_id == person.id)
             | (RegisterRelation.person_b_id == person.id)
         )
-    )
+    ).all():
+        db.delete(relation)
     for name in ERASED_TEXT_FIELDS:
         setattr(person, name, "")
     for name in ERASED_DATE_FIELDS:

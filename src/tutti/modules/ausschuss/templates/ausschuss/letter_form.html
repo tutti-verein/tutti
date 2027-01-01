@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of the texts of a letter (#1433, _form_page in letter_routes.py). Receives ``letter``, ``form`` (what stands in
+   the fields), ``errors`` of a refused form, ``projects`` (only for readers of the organisation), ``placeholders`` and
+   ``page`` (path of the letter). Recipients and the PDF are on the page of the letter. #}
+{% extends "group_base.html" %}
+{% set page_title = letter.subject %}
+{% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% from "ausschuss/_letters.html" import placeholder_help %}
+{% block content %}
+{{ back_link(page, _("Zum Schreiben")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Text bearbeiten") }}</h1>
+    <p>{{ _("Logo, Farben und Schrift kommen aus dem Design der Gruppe. Empfänger wählst du auf der nächsten Seite.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+<form class="nw-form" method="post" action="{{ page }}/edit" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Schreiben") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="letter-subject">{{ _("Betreff") }}</label>
+        <input {{ field_attrs(errors, "subject") }} id="letter-subject" name="subject" maxlength="{{ max_name }}" value="{{ form.subject }}" autocomplete="off" required>
+        {{ field_error(errors, "subject") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="letter-salutation">{{ _("Anrede") }}</label>
+        <input {{ field_attrs(errors, "salutation", help="letter-salutation-help") }} id="letter-salutation" name="salutation" maxlength="{{ max_name }}" value="{{ form.salutation }}" autocomplete="off" placeholder="{{ _("z. B. Liebe Musikfreunde,") }}">
+        {{ field_error(errors, "salutation") }}
+        <p class="form-text" id="letter-salutation-help">{{ _("Gilt für Empfänger ohne eigene Anrede. Leer lautet sie „Sehr geehrte Damen und Herren,“.") }}</p>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="letter-body">{{ _("Text") }}</label>
+        <textarea {{ field_attrs(errors, "body", help="letter-body-help") }} id="letter-body" name="body" rows="14" maxlength="{{ max_text }}">{{ form.body }}</textarea>
+        {{ field_error(errors, "body") }}
+        <p class="form-text" id="letter-body-help">{{ _("Eine Leerzeile beginnt einen Absatz, **so** wird fett, „- “ am Zeilenanfang macht eine Aufzählung.") }}</p>
+        {{ placeholder_help(placeholders) }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="letter-closing">{{ _("Grußformel") }}</label>
+        <input {{ field_attrs(errors, "closing") }} id="letter-closing" name="closing" maxlength="{{ max_name }}" value="{{ form.closing }}" autocomplete="off">
+        {{ field_error(errors, "closing") }}
+      </div>
+    </div>
+  </fieldset>
+  <fieldset class="nw-card">
+    <legend>{{ _("Datum und Unterschrift") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="letter-place">{{ _("Ort") }}</label>
+        <input {{ field_attrs(errors, "place") }} id="letter-place" name="place" maxlength="{{ max_name }}" value="{{ form.place }}" autocomplete="off">
+        {{ field_error(errors, "place") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="letter-written-on">{{ _("Datum") }}</label>
+        <input {{ field_attrs(errors, "written_on") }} type="date" id="letter-written-on" name="written_on" value="{{ form.written_on }}" required>
+        {{ field_error(errors, "written_on") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="letter-signer">{{ _("Unterzeichnet von") }}</label>
+        <input {{ field_attrs(errors, "signer") }} id="letter-signer" name="signer" maxlength="{{ max_name }}" value="{{ form.signer }}" autocomplete="off">
+        {{ field_error(errors, "signer") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="letter-signer-role">{{ _("Funktion") }}</label>
+        <input {{ field_attrs(errors, "signer_role") }} id="letter-signer-role" name="signer_role" maxlength="{{ max_name }}" value="{{ form.signer_role }}" autocomplete="off" placeholder="{{ _("z. B. Schriftführung") }}">
+        {{ field_error(errors, "signer_role") }}
+      </div>
+      {% if can_see_projects %}
+      <div class="col-12">
+        <label class="form-label" for="letter-project">{{ _("Projekt") }}</label>
+        <select {{ field_attrs(errors, "project_id", "form-select", help="letter-project-help") }} id="letter-project" name="project_id">
+          <option value="">{{ _("Keins") }}</option>
+          {% for id, name in projects %}<option value="{{ id }}"{% if id|string == form.project_id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "project_id") }}
+        <p class="form-text" id="letter-project-help">{{ _("Beim Speichern füllt das Projekt die Platzhalter {projekt}, {tag} und {ort}.") }}</p>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ page }}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

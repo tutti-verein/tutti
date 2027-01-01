@@ -54,7 +54,7 @@ from tutti.modules.organisation.bring import bring_summary
 from tutti.modules.organisation.cash import registers_of
 from tutti.modules.organisation.checklists import checklists
 from tutti.modules.organisation.checklists import progress_of as checklist_progress
-from tutti.modules.organisation.committee_links import committee_places
+from tutti.modules.organisation.committee_links import committee_letters, committee_places
 from tutti.modules.organisation.contacts import contacts, may_see_details, project_links
 from tutti.modules.organisation.documents import KIND_LABELS, documents, task_titles
 from tutti.modules.organisation.drink_copies import articles_of
@@ -545,6 +545,8 @@ def show_project(
             # Where the committee dealt with the project (#772); None while the committee is off or
             # not readable for the member, the section is left out then
             "committee_places": committee_places(db, ctx, project),
+            # Its letters for the project (#1433), None in the same cases
+            "committee_letters": committee_letters(db, ctx, project),
             # Cash registers (#698): all with organisation.kasse, else those the member works at
             "cash_registers": registers_of(db, ctx, project),
             "can_cash": ctx.can(CASH),

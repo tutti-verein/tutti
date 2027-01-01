@@ -157,14 +157,20 @@ def format_day(value: date | None) -> str:
 class Writer:
     """Keeps the current page and position while a sheet is drawn top to bottom."""
 
-    def __init__(self, document: pymupdf.Document, sheet: Sheet | None = None) -> None:
+    def __init__(
+        self, document: pymupdf.Document, sheet: Sheet | None = None, *, landscape: bool = False
+    ) -> None:
         """Starts the first page.
 
         :param document: Empty PDF document.
         :param sheet: The sheet, for the print design of the group (heading font and primary
             colour); without one the sheet is plain black Inter.
+        :param landscape: Whether the pages lie across.
         """
         self.document = document
+        self.page_width, self.page_height = (
+            (PAGE_HEIGHT, PAGE_WIDTH) if landscape else (PAGE_WIDTH, PAGE_HEIGHT)
+        )
         self.color = sheet.color if sheet is not None else BLACK
         # Inter and the heading font of the group, dropped when PyMuPDF cannot open or embed it
         self.fonts = SheetFonts(sheet.heading_font if sheet is not None else None)
@@ -176,7 +182,7 @@ class Writer:
 
         :return: The new page.
         """
-        page = keep_balanced(self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT))
+        page = keep_balanced(self.document.new_page(width=self.page_width, height=self.page_height))
         self.fonts.add_to(page)
         return page
 
@@ -186,7 +192,15 @@ class Writer:
 
         :return: Position in points.
         """
-        return PAGE_HEIGHT - MARGIN - FOOTER_SPACE
+        return self.page_height - MARGIN - FOOTER_SPACE
+
+    @property
+    def content_width(self) -> float:
+        """Width between the margins.
+
+        :return: Length in points.
+        """
+        return self.page_width - 2 * MARGIN
 
     def ensure(self, height: float) -> bool:
         """Starts a new page when the next block does not fit.
@@ -259,7 +273,9 @@ class Writer:
 
         :param color: RGB from 0 to 1.
         """
-        self.page.draw_line((MARGIN, self.y), (PAGE_WIDTH - MARGIN, self.y), color=color, width=0.6)
+        self.page.draw_line(
+            (MARGIN, self.y), (self.page_width - MARGIN, self.y), color=color, width=0.6
+        )
 
 
 def write_right(
@@ -323,7 +339,7 @@ def draw_head(writer: Writer, sheet: Sheet) -> None:
     writer.y = draw_letterhead(
         writer.page,
         writer.fonts,
-        pymupdf.Rect(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - MARGIN),
+        pymupdf.Rect(MARGIN, MARGIN, writer.page_width - MARGIN, writer.page_height - MARGIN),
         group_name=sheet.group_name,
         title=sheet.title,
         design=PrintDesign(logo=sheet.logo, color=writer.color),
@@ -751,8 +767,8 @@ def draw_footers(document: pymupdf.Document, sheet: Sheet, always_number: bool =
         if count > 1 or always_number:
             footer += " · " + _("Seite {number} von {count}").format(number=number, count=count)
         page.insert_text(
-            (MARGIN, PAGE_HEIGHT - MARGIN),
-            fit_text(footer, "regular", SIZES["small"], CONTENT_WIDTH),
+            (MARGIN, page.rect.height - MARGIN),
+            fit_text(footer, "regular", SIZES["small"], page.rect.width - 2 * MARGIN),
             fontname=FONT_NAMES["regular"],
             fontsize=SIZES["small"],
             color=GREY,

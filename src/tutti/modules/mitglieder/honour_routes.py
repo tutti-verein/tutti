@@ -38,14 +38,16 @@ from tutti.models import (
     RegisterPerson,
     ValueKind,
 )
+from tutti.modules.mitglieder import honorary, honours_pdf, values
 from tutti.modules.mitglieder import honours as service
-from tutti.modules.mitglieder import honours_pdf, values
 from tutti.modules.mitglieder.access import (
     WRITE,
     RegisterSetupAccess,
     RegisterWriteAccess,
     account_scope,
 )
+from tutti.modules.mitglieder.honour_settings import honour_settings, set_honour_settings
+from tutti.modules.mitglieder.labels import BASIS_LABELS, ISSUER_LABELS
 from tutti.modules.mitglieder.people import RegisterPersonError, find_person
 from tutti.quotas.usage import QuotaExceededError
 from tutti.ratelimit import enforce
@@ -57,19 +59,6 @@ router = APIRouter(prefix="/g/{slug}/register/honours", tags=["register"])
 person_router = APIRouter(prefix="/g/{slug}/register/people/{person_id}/honours", tags=["register"])
 catalogue_router = APIRouter(prefix="/g/{slug}/register/honour-catalog", tags=["register"])
 
-ISSUER_LABELS = {
-    HonourIssuer.ASSOCIATION: _l("Verband"),
-    HonourIssuer.CLUB: _l("Verein"),
-    HonourIssuer.DISTRICT: _l("Kreis"),
-}
-BASIS_LABELS = {
-    HonourBasis.ACTIVE_YEARS: _l("Aktive Jahre"),
-    HonourBasis.MEMBER_YEARS: _l("Mitgliedsjahre"),
-    HonourBasis.FUNCTION_YEARS: _l("Funktionsjahre"),
-    HonourBasis.SUPPORTING_YEARS: _l("Fördernde Jahre"),
-    HonourBasis.TOTAL_YEARS: _l("Gesamtmitgliedschaft"),
-    HonourBasis.NONE: _l("Ohne Regel"),
-}
 STATE_LABELS = {
     HonourState.PLANNED: _l("vorgesehen"),
     HonourState.AWARDED: _l("verliehen"),
@@ -77,7 +66,10 @@ STATE_LABELS = {
 
 
 def refuse(
-    request: Request, error: service.RegisterHonourError, target: str, field: str | None = None
+    request: Request,
+    error: service.RegisterHonourError | RegisterPersonError,
+    target: str,
+    field: str | None = None,
 ) -> RedirectResponse:
     """Answers an entry the service refused: a red toast and back to the page.
 
@@ -209,6 +201,8 @@ def due_page(
                 )
             },
             "issuer_labels": ISSUER_LABELS,
+            "honorary_open": honorary.open_memberships(db, account_scope(ctx), today()),
+            "honorary_values": honorary.honorary_values(db, account_scope(ctx)),
             "today": today(),
         },
     )
@@ -751,18 +745,61 @@ class RuleForm:
 
     basis: Annotated[str, Form(max_length=20)] = "none"
     years: Annotated[str, Form(max_length=10)] = ""
-    function_value_id: Annotated[str, Form(max_length=40)] = ""
     min_active_years: Annotated[str, Form(max_length=10)] = ""
     max_years_after_end: Annotated[str, Form(max_length=10)] = ""
+    own_club_only: Annotated[str, Form(max_length=10)] = ""
+    # One line per condition (#1441), an empty line is none
+    member_years: Annotated[list[str] | None, Form()] = None
+    office_years: Annotated[list[str] | None, Form()] = None
+    office_value_ids: Annotated[list[str] | None, Form()] = None
+    grants_honorary: Annotated[str, Form(max_length=10)] = ""
 
 
 RuleFields = Annotated[RuleForm, Depends()]
 
 
+def _condition_lines(form: RuleForm) -> list[tuple[int, service.Condition]]:
+    """Reads the lines of the conditions.
+
+    :param form: The fields as typed.
+    :return: The place of each filled line in the dialog and its condition; years left out are 0,
+        which the service refuses for the membership.
+    :raises RegisterHonourError: 422 for text that is no number.
+    """
+    member, office = form.member_years or [], form.office_years or []
+    lines = []
+    for place in range(max(len(member), len(office))):
+        years = _number(member[place] if place < len(member) else "", f"member_years#{place}")
+        served = _number(office[place] if place < len(office) else "", f"office_years#{place}")
+        if years is not None or served is not None:
+            lines.append((place, service.Condition(years or 0, served or 0)))
+    return lines
+
+
+def rule_field(form: RuleForm, field: str | None) -> str | None:
+    """Finds the field of the dialog for a field of the rule, as the service names it.
+
+    :param form: The fields as typed.
+    :param field: Name in the API, ``conditions.1.office_years`` for a part of a condition.
+    :return: Name in the dialog, ``office_years#2`` for the third line.
+    """
+    group, _dot, rest = (field or "").partition(".")
+    if group == "conditions":
+        place, _dot, part = rest.partition(".")
+        if not part:
+            return "member_years#0"
+        return f"{part}#{_condition_lines(form)[int(place)][0]}"
+    return "office_value_ids" if group == "office_value_ids" else field
+
+
 def rule_values(form: RuleForm) -> dict[str, Any]:
     """Reads the rule of the modal.
 
-    :param form: The fields as typed; an empty function means any, an empty minimum none.
+    The dialog sends the functions as a choice also when it is a single one (#1454); the service
+    stores them.
+
+    :param form: The fields as typed; no function of a rule for years in functions means any, an
+        empty minimum none.
     :return: The parts of the rule by the names ``honours.create_honour`` knows.
     :raises RegisterHonourError: 422 for an unknown basis or text that is no number or id.
     """
@@ -770,19 +807,21 @@ def rule_values(form: RuleForm) -> dict[str, Any]:
         basis = HonourBasis(form.basis)
     except ValueError as error:
         raise service.RegisterHonourError(_("Unbekannte Grundlage."), 422, "basis") from error
-    wanted = form.function_value_id.strip()
     try:
-        function = uuid.UUID(wanted) if wanted else None
+        offices = [uuid.UUID(each) for each in form.office_value_ids or []]
     except ValueError as error:
         raise service.RegisterHonourError(
-            _("Diese Funktion gibt es nicht."), 422, "function_value_id"
+            _("Diese Funktion gibt es nicht."), 422, "office_value_ids"
         ) from error
     return {
         "basis": basis,
         "years": _number(form.years, "years"),
-        "function_value_id": function,
         "min_active_years": _number(form.min_active_years, "min_active_years") or 0,
         "max_years_after_end": _number(form.max_years_after_end, "max_years_after_end"),
+        "own_club_only": bool(form.own_club_only),
+        "conditions": [condition for _place, condition in _condition_lines(form)],
+        "office_value_ids": offices,
+        "grants_honorary": bool(form.grants_honorary),
     }
 
 
@@ -803,14 +842,43 @@ def catalogue_page(request: Request, ctx: RegisterSetupAccess, db: DbSession) ->
             "rows": service.list_honours(db, account_scope(ctx)),
             "base": catalogue_path(ctx),
             "functions": [
-                row.value
-                for row in values.list_values(db, account_scope(ctx), ValueKind.FUNCTION)
-                if not row.value.archived
+                row.value for row in values.list_values(db, account_scope(ctx), ValueKind.FUNCTION)
             ],
+            "max_conditions": service.MAX_CONDITIONS,
             "issuer_labels": ISSUER_LABELS,
             "basis_labels": BASIS_LABELS,
+            "settings": honour_settings(db, account_scope(ctx)),
         },
     )
+
+
+@catalogue_router.post("/settings", response_model=None)
+def save_settings_route(
+    request: Request,
+    ctx: RegisterSetupAccess,
+    db: DbSession,
+    active_covers_supporting: Annotated[str, Form(max_length=10)] = "",
+    honorary_ends_club_honours: Annotated[str, Form(max_length=10)] = "",
+) -> RedirectResponse:
+    """Saves the rules of the club that stand above the single honour (#1440, #1442).
+
+    :param request: Current request.
+    :param ctx: Group context with ``mitglieder.einrichten``.
+    :param db: Database session of the request.
+    :param active_covers_supporting: Any value lets an active honour stand for the supporting steps.
+    :param honorary_ends_club_honours: Any value ends the honours of the club with the honorary
+        membership.
+    :return: Redirect to the section with a toast.
+    """
+    set_honour_settings(
+        db,
+        account_scope(ctx),
+        active_covers_supporting=bool(active_covers_supporting),
+        honorary_ends_club_honours=bool(honorary_ends_club_honours),
+    )
+    db.commit()
+    flash(request, _("Gespeichert."))
+    return redirect_to(f"{catalogue_path(ctx)}#honour-settings")
 
 
 @catalogue_router.post("", response_model=None)
@@ -845,7 +913,7 @@ def create_honour_route(
         )
     except service.RegisterHonourError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, rule_field(rule, error.field))
     db.commit()
     flash(request, _("„%(name)s“ angelegt.") % {"name": honour.name})
     return redirect_to(f"{target}#honour-{honour.id}")
@@ -916,7 +984,7 @@ def update_honour_route(
         )
     except service.RegisterHonourError as error:
         db.rollback()
-        return refuse(request, error, target)
+        return refuse(request, error, target, rule_field(rule, error.field))
     db.commit()
     flash(request, _("Gespeichert."))
     return redirect_to(f"{target}#honour-{honour.id}")

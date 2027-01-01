@@ -26,6 +26,8 @@ from tutti.models import (
     CommitteeAppointment,
     CommitteeDecision,
     CommitteeItem,
+    CommitteeLetter,
+    CommitteeLetterTemplate,
     CommitteeMeeting,
     CommitteeSeat,
     CommitteeTask,
@@ -96,6 +98,33 @@ class MeetingLocked(CommitteeError):
             )
         )
         self.meeting = meeting
+
+
+class RulesFixed(CommitteeError):
+    """The meeting is no longer ``planned``, its rules of procedure stay as they are (#1449)."""
+
+    api_code = "conflict"
+
+    def __init__(self) -> None:
+        super().__init__(_("Nur bei einer geplanten Sitzung lassen sich die Regeln ändern."))
+
+
+class CastingVoteUsed(CommitteeError):
+    """The chair has decided a tie in the meeting, so its rules keep the casting vote (#1449).
+
+    A meeting can be planned again after it ran (cancelled and set again), with its decisions.
+    """
+
+    api_code = "conflict"
+
+    def __init__(self) -> None:
+        super().__init__(
+            _(
+                "Ein Beschluss dieser Sitzung ist per Stichentscheid gefallen, deshalb bleibt der "
+                "Stichentscheid eingeschaltet."
+            ),
+            "casting_vote",
+        )
 
 
 class DecisionNumbered(CommitteeError):
@@ -388,7 +417,13 @@ def on_confidential_item(db: Session, item_id: uuid.UUID | None) -> bool:
 
 
 def lock_and_reread(
-    db: Session, row: CommitteeAppointment | CommitteeDecision | CommitteeTask | CommitteeTopic
+    db: Session,
+    row: CommitteeAppointment
+    | CommitteeDecision
+    | CommitteeLetter
+    | CommitteeLetterTemplate
+    | CommitteeTask
+    | CommitteeTopic,
 ) -> None:
     """Locks the group of a row, then reads the row again.
 

@@ -1,14 +1,15 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Catalogue of the honours of the club in the administration (catalogue_page in honour_routes.py, #717). Receives ``rows``
-   (HonourRow in order), ``base``, ``functions`` (the functions a rule can count), ``issuer_labels`` and ``basis_labels``
-   (enum to text). register-honour-rule.js shows only the fields the chosen basis uses (``data-rule-for``), without it
+   (HonourRow in order), ``base``, ``functions`` (all functions of the club; an archived one is offered only where the
+   rule has it already), shown as one list of boxes for years in functions (#1454) and years in office (#1441), ``max_conditions`` (lines for the conditions, #1441), ``issuer_labels`` and ``basis_labels``
+   (enum to text) and ``settings`` (HonourSettings, the rules of the club for all honours). register-honour-rule.js shows only the fields the chosen basis uses (``data-rule-for``), without it
    all of them are there. Forms are modals (#760); the order is up and down buttons; an honour in use cannot be deleted, only
    archived. #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Ehrungskatalog") }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', path='js/register-honour-rule.js') }}" defer></script>{% endblock %}
 {# The fields of the modals; ``item`` is None for a new honour #}
-{% macro form_fields(prefix, item) %}
+{% macro form_fields(prefix, item, chosen=()) %}
 <label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
 <input class="form-control" id="{{ prefix }}-name" name="name" value="{{ item.name if item else '' }}" maxlength="120" required autofocus>
 <label class="form-label mt-3" for="{{ prefix }}-issuer">{{ _("Herausgeber") }}</label>
@@ -26,23 +27,57 @@
   <label class="form-label" for="{{ prefix }}-years">{{ _("Jahre") }}</label>
   <input class="form-control" type="number" id="{{ prefix }}-years" name="years" min="1" max="100" value="{{ item.years if item and item.years else '' }}">
 </div>
-<div class="mt-3" data-rule-for="function_years">
-  <label class="form-label" for="{{ prefix }}-function">{{ _("Funktion") }}</label>
-  <select class="form-select" id="{{ prefix }}-function" name="function_value_id">
-    <option value="">{{ _("Jede Funktion") }}</option>
-    {% for function in functions %}<option value="{{ function.id }}"{% if item and item.function_value_id == function.id %} selected{% endif %}>{{ function.name }}</option>{% endfor %}
-  </select>
-</div>
+{# Conditions (#1441): one line each, an empty line is none #}
+<fieldset class="mt-3" data-rule-for="conditions">
+  <legend class="form-label fs-6 mb-1">{{ _("Voraussetzungen") }}</legend>
+  <p class="form-text mt-0">{{ _("Eine Zeile genügt. Leere Zeilen zählen nicht, Amtsjahre leer lassen, wenn keine nötig sind.") }}</p>
+  <div class="row g-2" aria-hidden="true">
+    <div class="col-6 form-text mt-0">{{ _("Mitgliedsjahre") }}</div>
+    <div class="col-6 form-text mt-0">{{ _("und Amtsjahre") }}</div>
+  </div>
+  {% for place in range(max_conditions) %}
+  {% set condition = item.conditions[place] if item and place < item.conditions|length else none %}
+  <div class="row g-2 mb-2">
+    <div class="col-6"><input class="form-control" type="number" name="member_years" min="1" max="100" value="{{ condition.member_years if condition else '' }}" aria-label="{{ _('Voraussetzung %(place)s: Mitgliedsjahre', place=place + 1) }}"></div>
+    <div class="col-6"><input class="form-control" type="number" name="office_years" min="0" max="100" value="{{ condition.office_years if condition and condition.office_years else '' }}" aria-label="{{ _('Voraussetzung %(place)s: Amtsjahre', place=place + 1) }}"></div>
+  </div>
+  {% endfor %}
+</fieldset>
+<fieldset class="mt-3" data-rule-for="function_years conditions">
+  <legend class="form-label fs-6 mb-1"><span data-rule-for="function_years">{{ _("Diese Funktionen zählen zusammen") }}</span><span data-rule-for="conditions">{{ _("Diese Funktionen zählen als Amtsjahre") }}</span></legend>
+  {% for function in functions if not function.archived or function.id in chosen %}
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="{{ prefix }}-office-{{ function.id }}" name="office_value_ids" value="{{ function.id }}"{% if function.id in chosen %} checked{% endif %}>
+    <label class="form-check-label" for="{{ prefix }}-office-{{ function.id }}">{{ function.name }}</label>
+  </div>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("In den Wertelisten gibt es noch keine Funktion.") }}</p>
+  {% endfor %}
+  <p class="form-text mb-0" data-rule-for="function_years">{{ _("Ohne Auswahl zählt jede Funktion.") }}</p>
+  <p class="form-text mb-0">{{ _("Es zählen die Funktionen aus der Kartei. Wer zwei zugleich hatte, bekommt die Zeit einmal.") }}</p>
+</fieldset>
 <div class="mt-3" data-rule-for="total_years">
   <label class="form-label" for="{{ prefix }}-min-active">{{ _("Davon mindestens aktive Jahre") }}</label>
   <input class="form-control" type="number" id="{{ prefix }}-min-active" name="min_active_years" min="0" max="100" value="{{ item.min_active_years if item and item.min_active_years else '' }}" aria-describedby="{{ prefix }}-min-active-help">
   <div class="form-text" id="{{ prefix }}-min-active-help">{{ _("Leer lassen für keine Mindestzahl, die aktiven Jahre zählen trotzdem mit.") }}</div>
+</div>
+<div class="mt-3" data-rule-for="active_years member_years supporting_years total_years conditions">
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="{{ prefix }}-own-club" name="own_club_only" value="1"{% if item and item.own_club_only %} checked{% endif %} aria-describedby="{{ prefix }}-own-club-help">
+    <label class="form-check-label" for="{{ prefix }}-own-club">{{ _("Nur Zeit im eigenen Verein") }}</label>
+  </div>
+  <div class="form-text" id="{{ prefix }}-own-club-help">{{ _("Status, die in den Wertelisten als „Zeit in einem anderen Verein“ gekennzeichnet sind, zählen dann nicht mit.") }}</div>
 </div>
 <div class="mt-3" data-rule-for="active_years member_years function_years supporting_years total_years">
   <label class="form-label" for="{{ prefix }}-limit">{{ _("Frist in Jahren") }}</label>
   <input class="form-control" type="number" id="{{ prefix }}-limit" name="max_years_after_end" min="1" max="100" value="{{ item.max_years_after_end if item and item.max_years_after_end else '' }}" aria-describedby="{{ prefix }}-limit-help">
   <div class="form-text" id="{{ prefix }}-limit-help">{{ _("So lange darf das Ende der gezählten Zeit am Jahresende höchstens zurückliegen. Leer lassen für keine Frist. Sie wirkt bei aktiven Jahren und Funktionsjahren, die übrigen laufen bis zum Jahresende.") }}</div>
 </div>
+<div class="form-check mt-3">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-honorary" name="grants_honorary" value="1"{% if item and item.grants_honorary %} checked{% endif %} aria-describedby="{{ prefix }}-honorary-help">
+  <label class="form-check-label" for="{{ prefix }}-honorary">{{ _("Ist die Ehrenmitgliedschaft") }}</label>
+</div>
+<div class="form-text" id="{{ prefix }}-honorary-help">{{ _("Wer schon Ehrenmitglied ist, wird nicht vorgeschlagen. Den Status trägst du nach dem Beschluss auf der Seite „Ehrungen“ ein.") }}</div>
 {% if item %}
 <div class="form-check mt-3">
   <input class="form-check-input" type="checkbox" id="{{ prefix }}-archived" name="archived" value="1"{% if item.archived %} checked{% endif %}>
@@ -72,10 +107,12 @@
     <div class="nw-grow">
       <strong>{{ item.name }}</strong>
       <span class="nw-badge nw-issuer-{{ item.issuer.value }} ms-1">{{ issuer_labels[item.issuer] }}</span>
+      {% if item.grants_honorary %}<span class="nw-badge ms-1">{{ _("Ehrenmitgliedschaft") }}</span>{% endif %}
       {% if item.archived %}<span class="nw-badge ms-1">{{ _("archiviert") }}</span>{% endif %}
       <small class="d-block nw-muted">
         {% if item.basis.value == "none" %}{{ _("Ohne Regel") }}
-        {% else %}{{ basis_labels[item.basis] }}: {{ item.years }}{% if row.function_name %} · {{ row.function_name }}{% endif %}{% if item.min_active_years %} · {{ ngettext("davon mindestens %(num)s aktives Jahr", "davon mindestens %(num)s aktive Jahre", item.min_active_years) }}{% endif %}{% if item.max_years_after_end %} · {{ ngettext("Frist %(num)s Jahr", "Frist %(num)s Jahre", item.max_years_after_end) }}{% endif %}{% endif %}
+        {% elif item.basis.value == "conditions" %}{% for text in row.condition_texts %}{% if not loop.first %} {{ _("oder") }} {% endif %}{{ text }}{% endfor %}{% if row.offices %} · {{ _("Ämter: %(names)s", names=row.offices|map(attribute=1)|join(", ")) }}{% endif %}{% if item.own_club_only %} · {{ _("nur Zeit im eigenen Verein") }}{% endif %}
+        {% else %}{{ basis_labels[item.basis] }}: {{ item.years }}{% if row.offices %} · {{ row.offices|map(attribute=1)|join(", ") }}{% endif %}{% if item.min_active_years %} · {{ ngettext("davon mindestens %(num)s aktives Jahr", "davon mindestens %(num)s aktive Jahre", item.min_active_years) }}{% endif %}{% if item.max_years_after_end %} · {{ ngettext("Frist %(num)s Jahr", "Frist %(num)s Jahre", item.max_years_after_end) }}{% endif %}{% if item.own_club_only %} · {{ _("nur Zeit im eigenen Verein") }}{% endif %}{% endif %}
         · {% if row.usage %}{{ ngettext("%(num)s Person", "%(num)s Personen", row.usage) }}{% else %}{{ _("noch niemand") }}{% endif %}
       </small>
     </div>
@@ -107,6 +144,24 @@
   {% endfor %}
 </ol>
 
+<section class="nw-section" id="honour-settings" aria-labelledby="honour-settings-heading">
+  <h2 id="honour-settings-heading">{{ _("Regeln für alle Ehrungen") }}</h2>
+  <form method="post" action="{{ base }}/settings">
+    {% include "_csrf.html" %}
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="setting-active-covers" name="active_covers_supporting" value="1"{% if settings.active_covers_supporting %} checked{% endif %} aria-describedby="setting-active-covers-help">
+      <label class="form-check-label" for="setting-active-covers">{{ _("Aktive Ehrung ersetzt fördernde Stufen") }}</label>
+      <div class="form-text" id="setting-active-covers-help">{{ _("Wer eine Ehrung für aktive Jahre bekommen hat, wird beim selben Herausgeber nicht mehr für fördernde Jahre oder die Gesamtmitgliedschaft mit gleich vielen oder weniger Jahren vorgeschlagen.") }}</div>
+    </div>
+    <div class="form-check mt-3">
+      <input class="form-check-input" type="checkbox" id="setting-honorary-ends" name="honorary_ends_club_honours" value="1"{% if settings.honorary_ends_club_honours %} checked{% endif %} aria-describedby="setting-honorary-ends-help">
+      <label class="form-check-label" for="setting-honorary-ends">{{ _("Ehrenmitglieder bekommen keine weiteren Vereinsehrungen") }}</label>
+      <div class="form-text" id="setting-honorary-ends-help">{{ _("Gilt, sobald der Status eingetragen ist, auch wenn er erst später beginnt. Ehrungen von Verband und Kreis bleiben fällig, schon vorgesehene Ehrungen bleiben stehen.") }}</div>
+    </div>
+    <div class="nw-actions mt-3"><button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  </form>
+</section>
+
 {# New honour #}
 <div class="modal fade" id="new-honour-modal" tabindex="-1" aria-labelledby="new-honour-title" aria-hidden="true">
   <div class="modal-dialog">
@@ -136,7 +191,7 @@
         <h2 class="modal-title fs-5" id="edit-honour-title-{{ item.id }}">{{ _("Ehrung bearbeiten") }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
       </div>
-      <div class="modal-body">{{ form_fields("edit-honour-" ~ item.id, item) }}</div>
+      <div class="modal-body">{{ form_fields("edit-honour-" ~ item.id, item, row.offices|map(attribute=0)|list) }}</div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
         <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>

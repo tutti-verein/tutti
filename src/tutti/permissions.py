@@ -22,6 +22,9 @@ GROUP_ADMIN = "gruppe.verwalten"
 # Whoever holds it is an owner of the group: they manage roles and who holds them. The group
 # must always keep at least one member with it, so nobody can lock the group out.
 ROLES_ADMIN = "gruppe.rollen"
+# Opens the change log of the whole group (#1458). It replaces no right of a module: an entry shows
+# only for who may read the history of its object
+LOG_READ = "gruppe.protokoll"
 
 
 @dataclass(frozen=True)
@@ -57,4 +60,5 @@ class Permission:
 CORE_PERMISSIONS = (
     Permission(GROUP_ADMIN, _l("Gruppe verwalten (Einstellungen, Mitglieder, Verbrauch)")),
     Permission(ROLES_ADMIN, _l("Rollen und Rechte verwalten (Besitzer der Gruppe)")),
+    Permission(LOG_READ, _l("Änderungsprotokoll der Gruppe ansehen")),
 )

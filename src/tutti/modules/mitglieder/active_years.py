@@ -22,7 +22,7 @@ the running membership back by the earlier ones, so a break does not count there
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -44,11 +44,18 @@ class ActiveYears:
     :param total_days: Days that count, gaps and overlaps taken out.
     :param incomplete: Whether a counting period has no start day, so the person has more time than
         ``total_days`` says (#722).
+    :param whole_years: Calendar years completed within the single runs. How many days a year has
+        depends on when it was, so a run that ended long ago is not measured by later leap days
+        (#1441).
+    :param rest_days: The days of the runs beyond those years, ``None`` when only ``total_days`` is
+        known.
     """
 
     since: date | None
     total_days: int
     incomplete: bool = False
+    whole_years: int = field(default=0, compare=False)
+    rest_days: int | None = field(default=None, compare=False)
 
     @property
     def total_years(self) -> float:
@@ -106,6 +113,19 @@ def _runs(spans: Iterable[Span], on: date) -> list[tuple[date, date]]:
     return merged
 
 
+def _whole_years(start: date, end: date) -> tuple[int, int]:
+    """Splits a run into the calendar years it completed and the days beyond them.
+
+    :param start: First day.
+    :param end: Last day, included.
+    :return: Years and days: 1 January 1997 to 31 December 2011 gives 15 and 0.
+    """
+    after = end + timedelta(days=1)
+    years = after.year - start.year
+    years -= yearly_day(start, after.year) > after
+    return years, (after - yearly_day(start, start.year + years)).days
+
+
 def counted_since(spans: Iterable[Span], on: date) -> date | None:
     """Gives the day a running membership counts from, earlier ones added and breaks left out.
 
@@ -120,10 +140,8 @@ def counted_since(spans: Iterable[Span], on: date) -> date | None:
         return None
     since = runs[-1][0]
     for start, end in runs[:-1]:
-        after = end + timedelta(days=1)
-        years = after.year - start.year
-        years -= yearly_day(start, after.year) > after
-        since -= after - yearly_day(start, start.year + years)
+        years, days = _whole_years(start, end)
+        since -= timedelta(days=days)
         since = yearly_day(since, since.year - years)
     return since
 
@@ -223,7 +241,13 @@ def years_of(spans: Iterable[Span], on: date) -> ActiveYears:
     runs = _runs(spans, on)
     if not runs:
         return ActiveYears(None, 0)
-    return ActiveYears(runs[0][0], sum((end - start).days + 1 for start, end in runs))
+    split = [_whole_years(start, end) for start, end in runs]
+    return ActiveYears(
+        runs[0][0],
+        sum((end - start).days + 1 for start, end in runs),
+        whole_years=sum(years for years, _days in split),
+        rest_days=sum(days for _years, days in split),
+    )
 
 
 def active_years_by_person(

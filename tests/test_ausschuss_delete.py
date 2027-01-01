@@ -68,7 +68,11 @@ def events_of(db: Session, group: Group) -> list[ObjectEvent]:
     :param group: The group.
     :return: All events of the group.
     """
-    return list(db.scalars(select(ObjectEvent).where(ObjectEvent.group_id == group.id)))
+    return list(
+        db.scalars(
+            select(ObjectEvent).where(ObjectEvent.group_id == group.id).order_by(ObjectEvent.seq)
+        )
+    )
 
 
 def test_deleting_a_meeting_removes_contents_history_and_documents(
@@ -116,7 +120,11 @@ def test_deleting_a_meeting_removes_contents_history_and_documents(
         assert db_session.scalars(select(table).where(table.meeting_id == meeting_id)).all() == []
     assert db_session.scalars(select(CommitteeItem)).all() == []
     remaining = events_of(db_session, group)
-    assert [event.object_id for event in remaining] == [other_id]
+    # One entry tells who deleted the meeting (#1458)
+    assert [(event.object_id, event.event) for event in remaining] == [
+        (other_id, "created"),
+        (meeting_id, "deleted"),
+    ]
     assert not [event for event in remaining if "Hilde Helfer" in str(event.data)]
     assert store.size(file_key(document)) is None
 

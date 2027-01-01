@@ -21,27 +21,16 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.forms import SubmittedForm
 from tutti.groups.routes import not_found, redirect_to
-from tutti.i18n import _, _l
+from tutti.i18n import _
 from tutti.models import FieldKind, FieldVisibility, RegisterField
 from tutti.modules.mitglieder import fields as service
 from tutti.modules.mitglieder.access import RegisterSetupAccess, RegisterWriteAccess, account_scope
+from tutti.modules.mitglieder.labels import FIELD_KIND_LABELS, VISIBILITY_LABELS
 from tutti.modules.mitglieder.people import RegisterPersonError, find_person
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/register/fields", tags=["register"])
 values_router = APIRouter(prefix="/g/{slug}/register/people/{person_id}/fields", tags=["register"])
-
-KIND_LABELS = {
-    FieldKind.TEXT: _l("Text"),
-    FieldKind.NUMBER: _l("Zahl"),
-    FieldKind.DATE: _l("Datum"),
-    FieldKind.BOOL: _l("Ja oder nein"),
-    FieldKind.CHOICE: _l("Auswahl"),
-}
-VISIBILITY_LABELS = {
-    FieldVisibility.READ: _l("Alle, die die Kartei lesen"),
-    FieldVisibility.EDIT: _l("Nur wer Mitglieder bearbeiten darf"),
-}
 
 
 def base_path(ctx: RegisterSetupAccess) -> str:
@@ -117,7 +106,7 @@ def list_fields_page(request: Request, ctx: RegisterSetupAccess, db: DbSession) 
             "ctx": ctx,
             "rows": service.field_rows(db, account_scope(ctx)),
             "base": base_path(ctx),
-            "kind_labels": KIND_LABELS,
+            "kind_labels": FIELD_KIND_LABELS,
             "visibility_labels": VISIBILITY_LABELS,
         },
     )

@@ -30,6 +30,8 @@ from tutti.models import (
     CommitteeAttendance,
     CommitteeItem,
     CommitteeMeeting,
+    CommitteeOffice,
+    CommitteeSeat,
     CommitteeTemplate,
     Group,
     GroupRole,
@@ -498,7 +500,7 @@ def test_no_buttons_for_someone_outside_the_line_up(
     """Someone not on the list sees no buttons, and a post is refused."""
     assert "Ich komme" not in writer.get(f"{BASE}/{meeting.id}").text
     answer = writer.post(f"{BASE}/{meeting.id}/attendance", data={"status": "present"})
-    assert "Nur Personen der Besetzung" in answer.text
+    assert "Nur Mitglieder des Ausschusses" in answer.text
 
 
 # --- Items ------------------------------------------------------------------------------------
@@ -673,3 +675,24 @@ def test_remove_button_is_missing_for_a_rubric_with_only_a_confidential_item(
     assert f'name="section" value="{empty.id}"' in page
     assert f'name="section" value="{hidden_only.id}"' not in page
     assert db_session.get(CommitteeSection, hidden_only.id) is not None
+
+
+def test_a_new_meeting_from_the_page_does_not_expect_auditors(
+    writer: TestClient, db_session: Session, group: Group
+) -> None:
+    """The dialog lists only people at offices of the committee as expected (#1448)."""
+    treasurer = CommitteeOffice(group_id=group.id, name="Kassier")
+    auditor = CommitteeOffice(group_id=group.id, name="Kassenprüfer", in_committee=False)
+    db_session.add_all([treasurer, auditor])
+    db_session.flush()
+    db_session.add_all(
+        [
+            CommitteeSeat(group_id=group.id, name="Kassierin", office_id=treasurer.id),
+            CommitteeSeat(group_id=group.id, name="Prüfer", office_id=auditor.id, position=1),
+        ]
+    )
+    db_session.commit()
+
+    writer.post(BASE, data={"day": "2027-06-01", "title": "Sitzung"})
+
+    assert db_session.scalars(select(CommitteeAttendance.name)).all() == ["Kassierin"]

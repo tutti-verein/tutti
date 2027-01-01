@@ -31,6 +31,13 @@
 {% elif entry.event == "reset" and data.checklist %}
 {# Every tick of a checklist cleared at once, e.g. for the next day (organisation, #451) #}
 <p>{{ data.checklist }}: {{ ngettext("%(num)s Haken entfernt", "%(num)s Haken entfernt", data.cleared) }}</p>
+{% elif data.object_type and kind.worded_changes(entry.event, data) %}
+{# Rows without a history page of their own, worded by their table (history/recorded.py, #1458) #}
+<ul class="nw-history-changes">
+  {% for label, text in kind.worded_changes(entry.event, data) %}
+  <li>{{ label }}: {{ text }}</li>
+  {% endfor %}
+</ul>
 {% elif entry.event in ("updated", "ended") and (data.changes or data.entries_summary) %}
 <ul class="nw-history-changes">
   {% for field, values in (data.changes or {}).items() %}

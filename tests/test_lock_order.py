@@ -79,6 +79,7 @@ from tutti.models import (
     RegisterFunctionPeriod,
     RegisterPerson,
     RegisterPersonHonour,
+    RegisterRelation,
     RegisterSettings,
     RegisterStatusPeriod,
     RegisterValue,
@@ -378,6 +379,63 @@ def test_a_person_and_a_row_of_the_person_change(
     _first, second = race(factory, change, add_row, during="UPDATE register_people")
 
     assert second is None
+
+
+def test_a_guardian_is_deleted_while_the_child_and_the_guardian_change(
+    factory: sessionmaker, club: Club
+) -> None:
+    """The child gets a new number with the deletion, so it is locked in its turn (#1425)."""
+    child, guardian = sorted((club.anna, club.carl))
+    with factory() as db:
+        kind = RegisterValue(
+            account_id=club.account, kind=ValueKind.RELATION, name="Vormund", guardian=True
+        )
+        db.add(kind)
+        db.flush()
+        db.add(
+            RegisterRelation(
+                account_id=club.account,
+                person_a_id=guardian,
+                kind_value_id=kind.id,
+                person_b_id=child,
+            )
+        )
+        db.commit()
+
+    _first, second = race(
+        factory,
+        lambda db: lock_row(db, club.person(db, child)),
+        lambda db: people.delete_person(db, club.context(db), club.person(db, guardian)),
+        then=lambda db: lock_row(db, club.person(db, guardian)),
+    )
+
+    assert second is None, second
+    with factory() as db:
+        assert db.get(RegisterPerson, guardian) is None
+        assert db.get(RegisterPerson, child) is not None
+
+
+def test_a_new_profile_picture_while_the_person_changes(factory: sessionmaker, club: Club) -> None:
+    """The picture takes the person before the club, like a change of the person (#1425)."""
+
+    def change(db: Session) -> None:
+        """Changes Anna.
+
+        :param db: Session of the request.
+        """
+        people.update_person(db, club.context(db), club.person(db, club.anna), {"memo": "Neu"})
+
+    def picture(db: Session) -> None:
+        """Gives the login of Anna a picture.
+
+        :param db: Session of the request.
+        """
+        user = db.get_one(User, club.person(db, club.anna).user_id)
+        user.picture_sha256, user.picture_type = "a" * 64, "png"
+
+    _first, second = race(factory, change, picture, during="UPDATE register_people")
+
+    assert second is None, second
 
 
 # --- The access link after the person (#1227) ----------------------------------------------------

@@ -7,19 +7,26 @@
 {% from "_back.html" import back_link %}
 {% from "scores/_web_link.html" import web_link %}
 {% from "setlists/_recordings.html" import recording_links %}
+{% from "part_requests/_dialog.html" import request_dialog, part_select with context %}
 {% block content %}
 {% set base_url = "/g/" ~ ctx.group.slug ~ "/folder/" ~ setlist.id %}
 {# The chosen part is appended to every link: page, downloads and forScore export share it #}
 {% set part_q = ("&part=" ~ (choice.key | urlencode)) if choice else "" %}
 {% set since_q = ("&since=" ~ since.isoformat()) if since else "" %}
+{# Printed parts (#1467): for the member, or for a musician when the Notenwart looks at the folder of a part #}
+{% set may_ask = plan.items and (choice or ctx.is_member) %}
 {{ back_link("/g/" ~ ctx.group.slug ~ "/folder", _("Meine Mappe")) }}
 <div class="nw-page-head">
   <div>
     <h1>{{ setlist.name }}</h1>
     <p>{% if choice %}{{ _("Mappe für %(label)s", label=choice.label) }}{% else %}{{ _("Meine Mappe") }}{% endif %}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}</p>
   </div>
-  {% if plan.available %}
+  {% if plan.available or may_ask %}
   <div class="nw-actions">
+    {% if may_ask %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#part-request-modal"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Fehlende Noten eintragen") if choice else _("Papiernoten anfragen") }}</button>
+    {% endif %}
+    {% if plan.available %}
     <div class="dropdown">
       <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Weitere Formate") }}</button>
       <div class="dropdown-menu dropdown-menu-end nw-menu">
@@ -30,6 +37,7 @@
     </div>
     {# The main button comes last, i.e. on the right (#644) #}
     <a class="btn btn-primary" href="{{ base_url }}/download?format=pdf{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Ein PDF laden") }}</a>
+    {% endif %}
   </div>
   {% endif %}
 </div>
@@ -116,6 +124,7 @@
         </small>
         {% if ctx.user.show_recordings and item.score_set.recording_url %}<small class="d-block">{{ web_link(item.score_set.recording_url, _("Aufnahme anhören"), icon="play-circle") }}</small>{% endif %}
       </span>
+      {% if not choice and item.score_set.id in requested %}<a class="nw-badge nw-badge-warn" href="/g/{{ ctx.group.slug }}/part-requests/mine">{{ _("angefragt") }}</a>{% endif %}
       {% if not item.files %}<span class="nw-badge">{{ _("fehlt") }}</span>{% endif %}
     </div>
   </li>
@@ -136,4 +145,24 @@
 </section>
 {% endif %}
 <p class="mt-3"><a href="/g/{{ ctx.group.slug }}/folder">{{ _("Andere Setlist wählen") }}</a></p>
+{% if may_ask %}
+{% call request_dialog(ctx, request_reasons, choice is not none, "folder", setlist.id) %}
+<fieldset class="mb-3">
+  <legend class="form-label fs-6">{{ _("Stücke") }}</legend>
+  {% for item in plan.items %}
+  {% set waits = not choice and item.score_set.id in requested %}
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" name="score_set" value="{{ item.score_set.id }}" id="request-set-{{ loop.index }}"{% if waits %} disabled{% endif %}>
+    <label class="form-check-label" for="request-set-{{ loop.index }}">{{ item.number }}. {{ item.title }}{% if waits %} <small class="nw-muted">{{ _("schon angefragt") }}</small>{% endif %}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% if choice %}
+<input type="hidden" name="part_key" value="{{ choice.key }}">
+<p class="nw-muted">{{ _("Stimme: %(label)s", label=choice.label) }}</p>
+{% elif request_parts|length > 1 %}
+{{ part_select(request_parts) }}
+{% endif %}
+{% endcall %}
+{% endif %}
 {% endblock %}

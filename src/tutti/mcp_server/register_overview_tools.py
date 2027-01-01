@@ -30,7 +30,9 @@ from tutti.mcp_server.inventory_common import done, dump, plan
 from tutti.mcp_server.organisation_tools import READ, WRITE, CallApi, DryRunArg, GroupArg
 
 BASE = "/register"
-ListKind = Literal["address", "phone", "birthdays", "anniversaries", "areas", "report"]
+ListKind = Literal[
+    "address", "phone", "birthdays", "round_birthdays", "anniversaries", "areas", "report"
+]
 
 
 def register_register_overview_tools(server: MCPServer, call: CallApi) -> None:
@@ -56,8 +58,9 @@ def register_register_overview_tools(server: MCPServer, call: CallApi) -> None:
         kind: Annotated[
             ListKind,
             Field(
-                description="`address`, `phone`, `birthdays`, `anniversaries`, `areas` or "
-                "`report` (association report: members by status, age and gender)"
+                description="`address`, `phone`, `birthdays`, `round_birthdays` (50, 60, 70, then "
+                "every fifth, of a calendar year), `anniversaries`, `areas` or `report` "
+                "(association report: members by status, age and gender)"
             ),
         ],
         search: Annotated[str, Field(max_length=200, description="Words of the search")] = "",
@@ -73,6 +76,10 @@ def register_register_overview_tools(server: MCPServer, call: CallApi) -> None:
         ] = None,
         last: Annotated[
             str | None, Field(description="Last day of the period (YYYY-MM-DD)")
+        ] = None,
+        year: Annotated[
+            int | None,
+            Field(description="Calendar year, only for `round_birthdays`, this year when left out"),
         ] = None,
         group: GroupArg = None,
     ) -> Any:
@@ -91,6 +98,7 @@ def register_register_overview_tools(server: MCPServer, call: CallApi) -> None:
             "on": on,
             "starts_on": first,
             "ends_on": last,
+            "year": year,
         }
         return await call(
             ctx,

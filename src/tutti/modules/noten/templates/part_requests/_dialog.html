@@ -1,0 +1,99 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The dialog "Papiernoten anfragen" (#1467), the same on every page that has it: the list of the Notenwart, the own
+   requests, a score set and "Meine Mappe". Who may write notes the part for somebody and names the musician, everybody
+   else asks for themselves. The caller puts the fields for piece and part into it (``call``). Needs what
+   ``part_requests.routes.form_context`` collects.
+     for_others: whether the musician is asked for; else the request is for the member.
+     back, back_id: page to go back to (``scores`` or ``folder`` and its id), none for the lists. Its query goes along,
+     a refused dialog opens again on the same address only. #}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% macro request_dialog(ctx, reasons, for_others, back="", back_id=None) %}
+<div class="modal fade" id="part-request-modal" tabindex="-1" aria-labelledby="part-request-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/part-requests{{ "" if for_others else "/mine" }}">
+      {% include "_csrf.html" %}
+      {% if back %}
+      <input type="hidden" name="back" value="{{ back }}">
+      <input type="hidden" name="back_id" value="{{ back_id }}">
+      {% endif %}
+      <input type="hidden" name="query" value="{{ request.url.query }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="part-request-title">{{ _("Fehlende Noten eintragen") if for_others else _("Papiernoten anfragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if for_others %}
+        <div class="mb-3">
+          <label class="form-label" for="request-person">{{ _("Musiker") }}</label>
+          <input class="form-control" id="request-person" name="person_name" maxlength="200" required aria-describedby="request-person-help" {{ suggest_attrs(ctx, "noten.part_request_person", "request-person") }}>
+          {{ suggest_list("request-person") }}
+          <p class="nw-hint nw-muted mb-0" id="request-person-help">{{ _("Mitglieder sehen die Anfrage unter „Meine Notenanfragen“. Ein anderer Name geht auch.") }}</p>
+        </div>
+        {% endif %}
+        {{ caller() }}
+        <div class="mb-3">
+          <label class="form-label" for="request-reason">{{ _("Grund") }}</label>
+          <select class="form-select" id="request-reason" name="reason">
+            {% for reason, label in reasons.items() %}<option value="{{ reason.value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="request-note">{{ _("Bemerkung") }}</label>
+          <textarea class="form-control" id="request-note" name="note" rows="2" maxlength="500"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") if for_others else _("Anfragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# Piece and part to type, for the lists: the piece may be one the archive does not know #}
+{% macro typed_fields(ctx, instruments, own_parts, for_others) %}
+<div class="mb-3">
+  <label class="form-label" for="request-piece">{{ pgettext("Noten", "Stück") }}</label>
+  <input class="form-control" id="request-piece" name="title" maxlength="300" required aria-describedby="request-piece-help" {{ suggest_attrs(ctx, "noten.part_request_piece", "request-piece") }}>
+  {{ suggest_list("request-piece") }}
+  <p class="nw-hint nw-muted mb-0" id="request-piece-help">{{ _("Aus dem Archiv wählen oder den Titel frei eintragen.") }}</p>
+</div>
+{# Nothing is filled in: whoever then picks another instrument would keep the tuning of the first one #}
+{% set own = own_parts|map(attribute="label")|join(", ") if not for_others else "" %}
+<div class="row g-3 mb-3">
+  <div class="col-12">
+    <label class="form-label" for="request-instrument">{{ _("Instrument") }}</label>
+    <select class="form-select" id="request-instrument" name="instrument_id">
+      <option value="">{{ _("Wie im Profil") if for_others or own else _("Weiß ich nicht") }}{% if own %} ({{ own }}){% endif %}</option>
+      {% for instrument in instruments %}<option value="{{ instrument.id }}">{{ instrument.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="request-tuning">{{ _("Stimmung") }}</label>
+    <input class="form-control" id="request-tuning" name="tuning" maxlength="20" list="request-tunings">
+    {% set datalist_id = "request-tunings" %}{% include "_tunings_datalist.html" %}
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="request-part">{{ _("Stimme") }}</label>
+    <input class="form-control" id="request-part" name="part" maxlength="20">
+  </div>
+</div>
+{% endmacro %}
+
+{# The part to choose, for the pages that know the piece.
+     options: list of ``PartKey``; first: text of the choice without a part, none leaves it out #}
+{% macro part_select(options, first=none) %}
+<div class="mb-3">
+  <label class="form-label" for="request-part-key">{{ _("Stimme") }}</label>
+  <select class="form-select" id="request-part-key" name="part_key">
+    {% if first %}<option value="">{{ first }}</option>{% endif %}
+    {% for option in options %}<option value="{{ option.key }}">{{ option.label }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+
+{# One line below a request: part, reason and remark #}
+{% macro request_facts(each, reasons) -%}
+{{ each.part_label or _("Stimme nicht angegeben") }} · {{ reasons[each.reason] }}
+{%- endmacro %}

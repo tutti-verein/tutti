@@ -5,7 +5,8 @@ A birthday the committee looks after has no link to the card index, only a name 
 found by both, so a namesake with another birthday stays out. Needs ``ausschuss.lesen`` and only
 looks at the group the information is asked for in: the right does not reach the committee of
 another one. Minutes
-and topics are free text that may name anybody; the file says so instead of searching them.
+and topics are free text that may name anybody, letters name people of other clubs without a link
+(#1433); the file says so instead of searching them.
 """
 
 from sqlalchemy import exists, select
@@ -26,13 +27,17 @@ def disclosure(db: Session, subject: Subject) -> Part:
     :return: The part of the committee.
     """
     if not subject.can(READ):
-        what = _("Ausschuss: Geburtstage, Protokolle und Themen")
+        what = _("Ausschuss: Geburtstage, Protokolle, Themen und Schreiben")
         return Part(missing=(Missing(what, not_allowed()),))
     missing = [
         Missing(
             _("Ausschuss: Protokolle und Themen"),
             _("Freitexte werden nicht durchsucht. Bitte dort nach dem Namen suchen."),
-        )
+        ),
+        Missing(
+            _("Ausschuss: Schreiben"),
+            _("Sie sind mit keiner Person verknüpft. Bitte dort nach dem Namen suchen."),
+        ),
     ]
     if _has_other_groups(db, subject):
         missing.append(

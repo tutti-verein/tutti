@@ -2,7 +2,8 @@
 {# Honours falling due in a year (due_page in honour_routes.py, #717): who reaches an honour on 31 December, what is
    planned, the order list as CSV, the "Laudatio-Spickzettel" as PDF and the topic for the committee. Receives ``ctx``,
    ``result`` (DueResult), ``groups`` (the due entries by honour), ``year``, ``base``, ``catalogue_url``,
-   ``has_catalogue``, ``can_write``, ``can_topic``, ``topic_confidential``, ``people_names`` (name by person id for the planned ones), ``issuer_labels`` and ``today``. The boxes of the rows belong to
+   ``has_catalogue``, ``can_write``, ``can_topic``, ``topic_confidential``, ``people_names`` (name by person id for the planned ones), ``issuer_labels``, ``honorary_open`` (OpenMembership, who has the honour of the honorary membership
+   and not the status, #1441), ``honorary_values`` (the statuses for it) and ``today``. The boxes of the rows belong to
    the form of their section (``form="due-form"`` and ``form="planned-form"``), register-honours.js counts them and
    enables the buttons while something is checked. "Als verliehen eintragen" asks for the day in a modal whose fields
    belong to the same form. #}
@@ -15,6 +16,8 @@
   <small>
     #{{ person.member_number }}
     · {{ entry.counted_text }}
+    {% if entry.functions %}· {{ _("als %(functions)s", functions=entry.functions|join(", ")) }}{% endif %}
+    {% if entry.condition %}· {{ _("erfüllt: %(condition)s", condition=entry.condition.text) }}{% endif %}
     {% if entry.joined %}· {{ _("Eintritt %(day)s", day=entry.joined|date_de) }}{% endif %}
   </small>
 </span>
@@ -104,7 +107,7 @@
   {% for honour, entries in groups %}
   <h3 class="fs-6 mt-3">{{ honour.name }}
     <span class="nw-badge nw-issuer-{{ honour.issuer.value }} ms-1">{{ issuer_labels[honour.issuer] }}</span>
-    <span class="nw-badge ms-1">{{ _("%(years)s Jahre", years=honour.years) }}</span>
+    {% if honour.years %}<span class="nw-badge ms-1">{{ _("%(years)s Jahre", years=honour.years) }}</span>{% endif %}
   </h3>
   <ul class="nw-list">
     {% for entry in entries %}
@@ -146,6 +149,7 @@
       <span class="nw-grow">
         <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person_id }}">{{ people_names[person_id] }}</a></strong>
         <small>{{ item.honour.name }}{% if item.entry.occasion %} · {{ item.entry.occasion }}{% endif %}</small>
+        {% if item.entry.id in result.settled %}<small class="d-block"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Ist inzwischen Ehrenmitglied und bekommt nach eurer Regel keine Vereinsehrungen mehr.") }}</small>{% endif %}
       </span>
     </li>
     {% endfor %}
@@ -154,6 +158,80 @@
   <p class="nw-muted">{{ _("Für %(year)s ist noch nichts vorgesehen.", year=year) }}</p>
   {% endif %}
 </section>
+
+{# The status for the honorary members the club has decided on (#1441) #}
+{% if honorary_open %}
+<section class="nw-section" aria-labelledby="honorary-heading">
+  <h2 id="honorary-heading">{{ _("Ehrenmitglieder ohne Status") }}</h2>
+  <p class="nw-muted">{{ _("Diese Personen haben die Ehrenmitgliedschaft als Ehrung, aber noch nicht als Status. Trage ihn ein, sobald sie beschlossen ist.") }}</p>
+  {% if not honorary_values %}
+  <div class="alert alert-info">{{ _("Es gibt keinen Status mit der Bedeutung „Ehrenmitglied“. Lege ihn zuerst in den Wertelisten an.") }}</div>
+  {% endif %}
+  <ul class="nw-list">
+    {% for open in honorary_open %}
+    {% set person = open.person %}
+    <li class="nw-row nw-setup-row">
+      <span class="nw-grow">
+        <strong><a href="/g/{{ ctx.group.slug }}/register/people/{{ person.id }}">{{ person.first_name }} {{ person.last_name }}</a></strong>
+        <small>
+          #{{ person.member_number }} · {{ open.entry.honour.name }}
+          · {% if open.entry.entry.state.value == "planned" %}{{ _("vorgesehen für %(year)s", year=open.entry.entry.year) }}{% elif open.entry.entry.awarded_on %}{{ _("verliehen am %(day)s", day=open.entry.entry.awarded_on|date_de) }}{% else %}{{ _("verliehen") }}{% endif %}
+        </small>
+      </span>
+      {% if can_write and honorary_values %}
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#honorary-{{ person.id }}" aria-label="{{ _('Status für %(name)s eintragen', name=person.first_name ~ ' ' ~ person.last_name) }}"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Status eintragen") }}</button>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% if can_write and honorary_values %}
+{% for open in honorary_open %}
+{% set person = open.person %}
+{% set modal_id = "honorary-" ~ person.id %}
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/register/people/{{ person.id }}/honours/{{ open.entry.entry.id }}/honorary-status">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="year" value="{{ year }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="{{ modal_id }}-title">{{ _("%(name)s wird Ehrenmitglied", name=person.first_name ~ " " ~ person.last_name) }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Schließen') }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="{{ modal_id }}-on">{{ _("Ehrenmitglied ab") }}</label>
+        <input class="form-control" type="date" id="{{ modal_id }}-on" name="on" value="{{ (open.entry.entry.awarded_on or today).isoformat() }}" required>
+        {% if honorary_values|length > 1 %}
+        <label class="form-label mt-3" for="{{ modal_id }}-value">{{ _("Status") }}</label>
+        <select class="form-select" id="{{ modal_id }}-value" name="value_id">
+          {% for value in honorary_values %}<option value="{{ value.id }}">{{ value.name }}</option>{% endfor %}
+        </select>
+        {% else %}
+        <input type="hidden" name="value_id" value="{{ honorary_values[0].id }}">
+        {% endif %}
+        <fieldset class="mt-3">
+          <legend class="form-label fs-6 mb-1">{{ _("Diese Status enden am Tag davor") }}</legend>
+          {% for running in open.statuses %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="{{ modal_id }}-end-{{ running.period.id }}" name="end_period_ids" value="{{ running.period.id }}"{% if running.ends %} checked{% endif %}>
+            <label class="form-check-label" for="{{ modal_id }}-end-{{ running.period.id }}">{{ running.period.name }}{% if running.period.valid_from %} ({{ _("seit %(day)s", day=running.period.valid_from|date_de) }}){% endif %}</label>
+          </div>
+          {% endfor %}
+          <p class="form-text mb-0">{{ _("Wer aktiv bleibt, behält den aktiven Status neben der Ehrenmitgliedschaft.") }}</p>
+        </fieldset>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endif %}
 
 {% if can_write %}
 {{ award_modal("award-due-modal", "due-form") }}

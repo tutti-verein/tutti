@@ -202,6 +202,8 @@ def install_overrides(app: FastAPI) -> None:
         """
         return load_group_context(slug, user, db, request, write_allowed=True, assistant=True)
 
+    # Every change through this app is the assistant's in the history (#1458)
+    app.state.for_assistant = True
     app.dependency_overrides[get_api_user] = current_user
     app.dependency_overrides[get_api_group_context] = assistant_context
     app.dependency_overrides[get_api_group_context_also_read_only] = (

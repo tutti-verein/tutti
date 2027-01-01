@@ -84,6 +84,8 @@ MEMBERSHIP_ROUTES = (
     # The own tasks from the minutes and the list of all own tasks (#597)
     "/api/v1/g/{slug}/committee/mine",
     "/api/v1/g/{slug}/mine/tasks",
+    # "Meine Notenanfragen" (#1467): the own requests for printed parts
+    "/api/v1/g/{slug}/part-requests/mine",
     # Own layout of the overview (#672): the layout hangs on the membership
     "/api/v1/g/{slug}/overview/preferences",
     # The start page "Für mich" and its own layout (#1365): own things of the member only

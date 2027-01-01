@@ -124,7 +124,7 @@ Die Anordnung je Mitglied steht in `Membership.home_prefs` (JSONB, `NULL` ist de
 
 `GET /api/v1/g/{slug}/overview` nennt den Apps alle Seiten, die ein Mitglied öffnen darf, als Kacheln nach Bereichen. Im Web war das bis #1365 die Startseite. Ein Modul trägt sich in seiner `ModuleSpec` ein (`src/tutti/modules/`):
 
-- `overview_areas`: die Überschriften des Moduls als `OverviewArea(key, title, icon, order)`. `key` ist stabil und eindeutig, `icon` der Name eines Bootstrap-Icons ohne Präfix, `order` die Position (kleiner zuerst). Der Kern bringt die Bereiche „Für mich“ und „Weiteres“ mit.
+- `overview_areas`: die Überschriften des Moduls als `OverviewArea(key, title, icon, order)`. `key` ist stabil und eindeutig, `icon` der Name eines Bootstrap-Icons ohne Präfix, `order` die Position (kleiner zuerst). Der Kern bringt die Bereiche „Für mich“, „Ausleihe“, „Adressbuch“ und „Weiteres“ mit.
 - `tiles`: die Kacheln als `OverviewTile(label, path, permission, icon, description, area, key)`. `path` liegt unter `/g/<slug>`, `area` nennt den `key` des Bereichs, `key` ist die stabile Kennung der Kachel (die Apps erkennen Kacheln daran, sie ändert sich nie). Ohne `permission` sieht jedes Mitglied die Kachel, solange es das Modul lesen darf.
 - `personal_tiles`: Kacheln, die von den Daten des Mitglieds abhängen (zum Beispiel ausgegebene Ausrüstung). Ohne `area` erscheinen sie unter „Für mich“.
 

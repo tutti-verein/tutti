@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The block "Meine Mappe" of the start page "Für mich" (#1365).
+"""The blocks of the start page "Für mich" (#1365): the folder and requests for printed parts.
 
-It lists the setlists a member opens next: the planned events from today on, then the repertoire
-folders, each with how many of its pieces have a part for the instruments in the member's profile.
-The counting follows the same rule as the folder itself (``scores.service.is_own_file``), but reads
-only the columns it needs and asks once for all setlists together.
+"Meine Mappe" lists the setlists a member opens next: the planned events from today on, then the
+repertoire folders, each with how many of its pieces have a part for the instruments in the
+member's profile. The counting follows the same rule as the folder itself
+(``scores.service.is_own_file``), but reads only the columns it needs and asks once for all
+setlists together.
+
+"Meine Notenanfragen" shows a member what is ready for them or still open (#1467), "Fehlende Noten"
+the Notenwart what others wait for.
 """
 
 import uuid
@@ -19,11 +23,16 @@ from tutti.home_blocks.kinds import LIMIT, BlockContent, HomeBlock, HomeEntry
 from tutti.i18n import _, _l
 from tutti.models import ScoreFile, Setlist, SetlistEntry, SetlistEntryKind
 from tutti.models.setlist import SetlistKind, SetlistStatus
+from tutti.modules.noten.access import WRITE
+from tutti.modules.noten.part_requests import service as part_requests
 from tutti.modules.noten.scores.service import is_own_file
 from tutti.parts import OwnPart
 
 # The list of all folders below ``/g/{slug}``
 FOLDER_PATH = "/folder"
+# The requests for printed parts: the list of the Notenwart and the member's own
+REQUESTS_PATH = "/part-requests"
+OWN_REQUESTS_PATH = "/part-requests/mine"
 
 
 def piece_counts(
@@ -120,7 +129,73 @@ def _folder_entries(db: Session, ctx: GroupContext) -> BlockContent:
     return entries, total
 
 
+def _own_request_entries(db: Session, ctx: GroupContext) -> BlockContent:
+    """Lists the printed parts a member still waits for.
+
+    :param db: Database session.
+    :param ctx: Group context of a member.
+    :return: What lies ready first, then what is open, and the number of both.
+    """
+    found, total = part_requests.own_requests(db, ctx.membership, pending=True, limit=LIMIT)
+    return [
+        HomeEntry(
+            label=each.piece_title,
+            path=OWN_REQUESTS_PATH,
+            module="noten",
+            id=each.id,
+            detail=" · ".join(
+                text
+                for text in (
+                    each.part_label,
+                    str(part_requests.STATUS_LABELS[each.status]),
+                    each.answer,
+                )
+                if text
+            ),
+        )
+        for each in found
+    ], total
+
+
+def _open_request_entries(db: Session, ctx: GroupContext) -> BlockContent:
+    """Lists the printed parts the Notenwart has to get.
+
+    :param db: Database session.
+    :param ctx: Group context of a member with ``noten.schreiben``.
+    :return: The open requests, the oldest first, and their number.
+    """
+    found, total = part_requests.open_requests(db, ctx.group, LIMIT)
+    return [
+        HomeEntry(
+            label=each.piece_title,
+            path=REQUESTS_PATH,
+            module="noten",
+            id=each.id,
+            detail=" · ".join(text for text in (each.part_label, each.name) if text),
+        )
+        for each in found
+    ], total
+
+
 HOME_BLOCKS = (
+    HomeBlock(
+        key="part-requests",
+        label=_l("Fehlende Noten"),
+        icon="printer",
+        position=45,
+        more_path=REQUESTS_PATH,
+        build=_open_request_entries,
+        permission=WRITE,
+    ),
+    HomeBlock(
+        key="my-part-requests",
+        label=_l("Meine Notenanfragen"),
+        icon="file-earmark-music",
+        position=55,
+        more_path=OWN_REQUESTS_PATH,
+        build=_own_request_entries,
+        permission="noten.lesen",
+    ),
     HomeBlock(
         key="folder",
         label=_l("Meine Mappe"),

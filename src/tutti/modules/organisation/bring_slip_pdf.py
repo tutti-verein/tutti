@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.filestore import FileStore
-from tutti.i18n import _
+from tutti.i18n import _, weekday_day
 from tutti.labels.render import FONT_NAMES, PT_PER_MM, fit_text, measuring_font
 from tutti.models import (
     Group,
@@ -49,7 +49,7 @@ from tutti.modules.organisation.bring_slips import (
     template_picture,
     title_text,
 )
-from tutti.modules.organisation.info_sheet_pdf import GREY, Writer, weekday_day
+from tutti.modules.organisation.info_sheet_pdf import GREY, Writer
 from tutti.modules.organisation.service import PlanningError
 from tutti.print_design import (
     BLACK,

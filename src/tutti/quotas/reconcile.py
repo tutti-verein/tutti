@@ -35,6 +35,7 @@ from tutti.models import (
     AccountingExpenseClaim,
     AccountingExpenseDraft,
     CommitteeDocument,
+    CommitteeLetter,
     Group,
     ImportJob,
     InventoryAttachment,
@@ -150,6 +151,11 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         .join(Group, Group.id == CommitteeDocument.group_id)
         .where(Group.account_id == account_id)
     )
+    committee_letters = db.scalar(
+        select(func.coalesce(func.sum(CommitteeLetter.size_bytes), 0))
+        .join(Group, Group.id == CommitteeLetter.group_id)
+        .where(Group.account_id == account_id)
+    )
     photos = db.scalar(
         select(func.coalesce(func.sum(RegisterPerson.photo_size_bytes), 0)).where(
             RegisterPerson.account_id == account_id
@@ -204,6 +210,7 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         + int(attachments)
         + int(documents)
         + int(committee_documents)
+        + int(committee_letters)
         + int(photos)
         + int(certificates)
         + int(proofs)

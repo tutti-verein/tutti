@@ -51,6 +51,10 @@ def test_lists_and_the_association_report(
         searched = run(
             client, idp, "get_register_list", {**GROUP, "kind": "address", "search": "Nobody"}
         )
+        birthdays = run(
+            client, idp, "get_register_list", {**GROUP, "kind": "round_birthdays", "year": 2031}
+        )
+    assert birthdays["starts_on"] == "2031-01-01"
     assert address["kind"] == "address"
     assert any("Treu" in " ".join(row) for row in address["rows"])
     assert report["kind"] == "report" and report["rows"]

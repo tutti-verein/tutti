@@ -591,8 +591,14 @@ Instanzen gegen das neue Schema.
   umkopieren, alte lesen beenden, alte löschen, verteilt auf mehrere Releases. Darauf baut
   `/health/ready`: Eine Revision, die der Code nicht kennt, gilt als neuer, alte Instanzen bleiben
   während des Rollouts bereit (#370). Nur ein Schema hinter dem Code gibt `503`.
-- **Kurze Sperren:** `lock_timeout` von 15 Sekunden für jede Migration (`schema.begin_migration`, #1097), große Datenänderungen in Stapeln in
+- **Kurze Sperren:** `lock_timeout` von 15 Sekunden für jede Migration einer Datenbank mit Daten (`schema.begin_migration`, #1097), große Datenänderungen in Stapeln in
   einem eigenen Skript, nicht in der Migration.
+- **Zahl der Sperren (#1393):** Eine Transaktion hält bis zu ihrem Ende eine Sperre je Tabelle und Index, die sie
+  anlegt oder löscht. `alembic/env.py` baut eine leere Datenbank deshalb mit einer Transaktion je Migration auf
+  (höchstens rund 830 Sperren statt 4.200). Offene Migrationen einer Datenbank mit Daten bleiben in einer Transaktion.
+  Das Zurücksetzen („Alles“, Demo) löscht und baut in einer Transaktion, damit ein Fehler die Daten nicht kostet, und
+  hält rund 12.000. `tests/test_factory_reset.py` schlägt ab 14.000 an, Postgres vor Version 19 hat mit Standardwerten
+  Platz für rund 14.900.
 - **Prüfung in der CI:** Ein zusätzlicher Job startet die Tests der Vorversion gegen das Schema der
   neuen Version. Schlägt er fehl, ist die Migration nicht rückwärtskompatibel.
 - `test_models_match_the_migrations` bleibt, es prüft das Ziel, nicht den Weg.

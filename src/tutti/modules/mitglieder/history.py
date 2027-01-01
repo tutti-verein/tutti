@@ -12,7 +12,6 @@ and ``restricted`` for the export).
 
 import uuid
 from collections.abc import Collection, Mapping
-from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -25,6 +24,7 @@ from tutti.history.service import history_kind_for
 from tutti.i18n import N_, _, _l
 from tutti.models import Group, ObjectEvent, RegisterPerson
 from tutti.modules.mitglieder.access import FEES, WRITE
+from tutti.modules.mitglieder.history_objects import find_people, person_name_in
 from tutti.modules.mitglieder.history_text import change_text
 
 PERSON_KIND = "mitglieder.person"
@@ -213,19 +213,6 @@ def clear_imported(db: Session, account_id: uuid.UUID) -> None:
     db.flush()
 
 
-def _without_fees(event: str, data: Mapping[str, Any]) -> dict[str, Any]:
-    """Shows only that fees changed, not which.
-
-    :param event: Stored event.
-    :param data: Stored details.
-    :return: Details for who has no right to see the fees of the people.
-    """
-    shown = present_person_event(event, data)
-    if "fees" in shown:
-        shown["fees"] = ["", _("geändert")]
-    return shown
-
-
 def person_history_kind(ctx: GroupContext, *, write: bool = False) -> HistoryKind:
     """Finds the history of the people as the user may see it.
 
@@ -234,8 +221,7 @@ def person_history_kind(ctx: GroupContext, *, write: bool = False) -> HistoryKin
     :return: The kind; without ``mitglieder.beitraege`` it hides the values of fees (#1224).
     :raises HTTPException: 404 when the module is off, 403 without the permission.
     """
-    kind = history_kind_for(ctx, PERSON_KIND, write=write)
-    return kind if ctx.can(FEES) else replace(kind, present=_without_fees)
+    return history_kind_for(ctx, PERSON_KIND, write=write)
 
 
 PERSON_HISTORY_KIND = HistoryKind(
@@ -250,4 +236,6 @@ PERSON_HISTORY_KIND = HistoryKind(
     core_events=("created", "updated", "deleted", "correction"),
     of_account=True,
     restricted={"fees": FEES},
+    find_objects=find_people,
+    name_in=person_name_in,
 )

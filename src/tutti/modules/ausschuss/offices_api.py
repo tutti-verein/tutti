@@ -155,7 +155,8 @@ class HintOut(ResponseModel):
 
     code: str = Field(
         description=(
-            "`many_offices`, `chair_staffing`, `auditor_in_committee`, `overstaffed` or `no_read`"
+            "`many_offices`, `chair_staffing`, `auditor_in_committee`, `overstaffed`, "
+            "`no_office` or `no_read`"
         )
     )
     message: str = Field(description="In the language of the request")

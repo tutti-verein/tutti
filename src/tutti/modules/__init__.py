@@ -31,6 +31,7 @@ from tutti.access import (
     RequireRight,
 )
 from tutti.accounting_sources.kinds import AccountingSource, AccountingTarget
+from tutti.address_book.kinds import AddressBookUse
 from tutti.background import BackgroundWorker
 from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
 from tutti.change_seq import lock_groups
@@ -42,15 +43,21 @@ from tutti.groups.retention import RetentionSource
 from tutti.groups.table_export import ModuleTables, TableSchema
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
+from tutti.history.recorded import Recorded
 from tutti.home_blocks.kinds import HomeBlock
 from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
 from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
 from tutti.models import Group, Instrument, User
 from tutti.overview_prefs import merge_order, read_prefs
-from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
+from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, LOG_READ, ROLES_ADMIN, Permission
 from tutti.personal_tasks.kinds import PersonalTaskSource, TaskTarget
-from tutti.project_links.kinds import ProjectCosts, ProjectDiscussionSource, ProjectLinkProvider
+from tutti.project_links.kinds import (
+    ProjectCosts,
+    ProjectDiscussionSource,
+    ProjectLetterSource,
+    ProjectLinkProvider,
+)
 from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
@@ -63,6 +70,8 @@ logger = logging.getLogger(__name__)
 LOANS_PATH = "/loans"
 # Path of the open loans per person below ``/g/{slug}`` (#433), shown below "Ausgeliehen"
 LOAN_PEOPLE_PATH = "/loans/people"
+# Path of the shared address book below ``/g/{slug}`` (#1435), a part of the core
+ADDRESSES_PATH = "/addresses"
 
 
 @dataclass(frozen=True)
@@ -156,10 +165,10 @@ class ModuleRole:
 class OverviewArea:
     """A heading of the overview of a group that gathers related tiles (#668).
 
-    The core knows the areas "Für mich", "Ausleihe" and "Weiteres"; modules bring their own through
-    ``ModuleSpec.overview_areas`` and name them in their tiles. An area without a visible tile
-    is not shown. The position of an area is not a property of the area: it follows the order of
-    the sidebar (``section_order``), the areas of one module in the order the module lists them.
+    The core knows "Für mich", "Ausleihe" and "Weiteres"; modules bring their own through
+    ``ModuleSpec.overview_areas`` and name them in their tiles. An area without a visible
+    tile is not shown. The position of an area is not a property of the area: it follows the order
+    of the sidebar (``section_order``), the areas of one module in the order the module lists them.
 
     :param key: stable identifier that ``OverviewTile.area`` refers to
     :param title: heading of the area, marked with ``N_`` or ``_l``
@@ -227,6 +236,16 @@ LOAN_TILES = (
         area=LOANS_AREA_KEY,
         key="loan-people",
     ),
+)
+
+# The tile of the address book, in the area of the module whose menu has its entry
+# (``address_book_host``) and under the same rule (``may_read_addresses``)
+ADDRESSES_TILE = OverviewTile(
+    N_("Adressbuch"),
+    ADDRESSES_PATH,
+    icon="person-rolodex",
+    description=N_("Andere Vereine, Firmen und Stellen mit ihrer Anschrift."),
+    key="addresses",
 )
 
 
@@ -390,6 +409,11 @@ class ModuleSpec:
     :param suggest_fields: fields whose input suggests existing values (see ``tutti.suggest``)
     :param history_kinds: kinds of objects whose history the module records (see
         ``tutti.history``); the module writes the events itself
+    :param recorded: Tables without a history of their own, e.g. settings and catalogues, whose
+        changes are written while they are flushed (``history/recorded.py``); their kinds stand in
+        ``history_kinds``.
+    :param separate_logs: Pages with a log of the module that does not stand in the change log of
+        the group (#1458, who looked at bank data); that page links to them.
     :param loan_kinds: kinds of objects the module lends (see ``tutti.loans``); a module with
         loan kinds also gets the entries "Ausgeliehen" and "Nach Person" in the navigation
     :param link_kinds: kinds of objects with a short link and QR code (see ``tutti.links``)
@@ -425,6 +449,8 @@ class ModuleSpec:
     :param shop_permission: permission that lets a member maintain the shop list of the group
         (``/g/{slug}/admin/shops``, #490) because the module records purchases; ``None`` for a
         module without purchase data. The list is shared by all modules.
+    :param address_book: rights of the module on the shared address book of the group (#1435) and
+        what it does when an entry changes; ``None`` for a module that writes to nobody.
     :param overview_areas: headings the module adds to the overview; its ``tiles`` name them
         through ``OverviewTile.area`` (#668). Areas of several modules share one list.
     :param personal_tiles: tiles for the overview that depend on the member's own data
@@ -455,6 +481,8 @@ class ModuleSpec:
         ``tutti.project_links``. ``None`` for a module without projects.
     :param project_discussions: Tells a project where the minutes dealt with it (#772, the
         organisation shows "Besprochen im Ausschuss"); ``None`` for a module without minutes.
+    :param project_letters: Tells a project which letters of the committee belong to it (#1433);
+        ``None`` for a module without letters.
     :param project_costs: Lets a project be a cost center of the books (#693); asked while any group
         of the club has the module on. ``None`` for every other module.
     :param accounting_sources: What the module spends money on (#697, bought score sets, items and
@@ -551,6 +579,8 @@ class ModuleSpec:
     stat_snapshot: Callable[[Session, Group], Mapping[str, int]] | None = None
     suggest_fields: tuple[SuggestField, ...] = ()
     history_kinds: tuple[HistoryKind, ...] = ()
+    recorded: tuple[Recorded, ...] = ()
+    separate_logs: tuple[NavEntry, ...] = ()
     loan_kinds: tuple[LoanKind, ...] = ()
     link_kinds: tuple[LinkKind, ...] = ()
     overview_figures: Callable[[Session, Group], list[OverviewFigure]] | None = None
@@ -566,6 +596,7 @@ class ModuleSpec:
     load_personal_api_routers: Callable[[], list[APIRouter]] = lambda: []
     personal_tiles: Callable[[Session, GroupContext], list[OverviewTile]] | None = None
     shop_permission: str | None = None
+    address_book: AddressBookUse | None = None
     reservations: ReservationSource | None = None
     reference_kinds: tuple[ReferenceKind, ...] = ()
     calendar_kinds: tuple[CalendarKind, ...] = ()
@@ -578,6 +609,7 @@ class ModuleSpec:
     project_links: ProjectLinkProvider | None = None
     topic_target: TopicTarget | None = None
     project_discussions: ProjectDiscussionSource | None = None
+    project_letters: ProjectLetterSource | None = None
     project_costs: ProjectCosts | None = None
     accounting_sources: tuple[AccountingSource, ...] = ()
     accounting_target: AccountingTarget | None = None
@@ -624,6 +656,17 @@ def _registered_modules() -> tuple[ModuleSpec, ...]:
 
 
 MODULES: tuple[ModuleSpec, ...] = _registered_modules()
+
+
+def recorded_tables() -> tuple[Recorded, ...]:
+    """Lists the tables whose changes are recorded while they are flushed (#1458).
+
+    :return: Those of the core and of every module, switched on or not.
+    """
+    # Imported here: the kinds of the core read the scopes of the modules
+    from tutti.history.core_kinds import CORE_TABLES
+
+    return CORE_TABLES + tuple(table for module in MODULES for table in module.recorded)
 
 
 def default_enabled_modules() -> list[str]:
@@ -1233,6 +1276,9 @@ TASKS_ENTRY = NavEntry(
 )
 # The menu of the loans of all modules, a part of the core, after the module menus
 LOANS_SECTION = ("loans", N_("Ausleihe"), "box-arrow-up-right")
+# The address book several modules share (#1435), a part of the core: an entry in the menu of one of
+# them (``address_book_host``)
+ADDRESSES_ENTRY = NavEntry("addresses", N_("Adressbuch"), "person-rolodex", ADDRESSES_PATH)
 
 
 def offers_calendar(ctx: GroupContext) -> bool:
@@ -1300,8 +1346,8 @@ def section_order(group: Group) -> list[str]:
     """Names the sections of the sidebar and the overview in their display order (#735).
 
     The sidebar menus and the areas of the overview are both sorted by this list, so they can never
-    drift apart: "Für mich" first, then the enabled modules, then "Ausleihe", "Weiteres" last
-    (only the overview has it).
+    drift apart: "Für mich" first, then the enabled modules, then "Ausleihe", "Weiteres" last (only
+    the overview has it).
 
     :param group: Group to ask.
     :return: Keys: ``MINE_AREA_KEY``, one module key per enabled module, ``LOANS_AREA_KEY``,
@@ -1321,10 +1367,11 @@ def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
     :return: "Für mich" with the member's own pages, one menu per module (a module with
-        ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; menus without a
-        visible entry are left out. Without the read permission of a module only its entries
-        with ``mine`` or ``standalone`` and a permission of their own count, without membership
-        (app admin) no entry with ``mine``.
+        ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; the address book is
+        an entry in the menu of ``address_book_host``. Menus without a visible entry are left
+        out. Without the read permission of a module only its entries with ``mine`` or
+        ``standalone`` and a permission of their own count, without membership (app admin) no
+        entry with ``mine``.
     """
     base = f"/g/{ctx.group.slug}"
     modules = ordered_modules(ctx.group)
@@ -1344,6 +1391,14 @@ def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]
                 continue
             link = _resolve(entry, base, current_path)
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
+    host = address_book_host(ctx.group)
+    if host is not None and host.address_book is not None and may_read_addresses(ctx):
+        # Also for who may read nothing else there: the entry is at the same place for everybody
+        links = menus.setdefault(host.key, [])
+        links.insert(
+            _place_after([link.key for link in links], host.address_book.nav_after),
+            _resolve(ADDRESSES_ENTRY, base, current_path),
+        )
     if offers_shared_tasks(ctx):
         mine.append(_resolve(TASKS_ENTRY, base, current_path))
     found: dict[str, NavSection] = {}
@@ -1456,13 +1511,13 @@ def overview_sections(
 ) -> list[OverviewSection]:
     """Builds the overview of a group for the API: the tiles of all modules by area (#668).
 
-    The areas stand in the order of the sidebar (``section_order``, #735): "Für mich", the
-    modules, "Ausleihe", "Weiteres"; the member cannot change it. The member's own layout
+    The areas stand in the order of the sidebar (``section_order``, #735): "Für mich", the modules,
+    "Ausleihe", "Weiteres"; the member cannot change it. The member's own layout
     (``Membership.overview_prefs``, #672) orders the tiles inside an area and hides tiles; see
-    ``tutti.overview_prefs.merge_order`` for where tiles missing from the saved list land. An
-    area order stored by an older release is ignored. Rights come first: a tile the user may not
-    see is never part of the result, hidden or not. An app admin who is no member has no layout
-    and gets the default.
+    ``tutti.overview_prefs.merge_order`` for where tiles missing from the saved list land. An area
+    order stored by an older release is ignored. Rights come first: a tile the user may not see is
+    never part of the result, hidden or not. An app admin who is no member has no layout and gets
+    the default.
 
     :param db: Database session of the request, for the personal tiles; ``None`` leaves them out.
     :param ctx: Group context of the request.
@@ -1531,6 +1586,13 @@ def overview_sections(
     tiles.extend(by_path.values())
     if may_see_loans(ctx):
         tiles.extend(LOAN_TILES)
+    host = address_book_host(ctx.group)
+    if host is not None and host.address_book is not None and may_read_addresses(ctx):
+        area = host.overview_areas[0].key if host.overview_areas else ""
+        tiles.insert(
+            _place_after([tile.key for tile in tiles], host.address_book.nav_after),
+            replace(ADDRESSES_TILE, area=area),
+        )
     prefs = read_prefs(getattr(ctx.membership, "overview_prefs", None) if ctx.is_member else None)
     grouped: dict[str, list[OverviewLink]] = {}
     for tile in tiles:
@@ -1640,6 +1702,9 @@ PURCHASES_SECTION = ("purchases", N_("Einkauf"), "cart")
 # runs the group (``may_see_stats``, #666), so that entry has no single permission and is added by
 # ``group_admin_sections`` itself; the usage of the account stays with who runs the group.
 STATS_ENTRY = NavEntry("stats", N_("Statistik"), "bar-chart", "/admin/stats")
+CHANGE_LOG_ENTRY = NavEntry(
+    "change-log", N_("Änderungen"), "clock-history", "/admin/change-log", LOG_READ
+)
 USAGE_ENTRY = NavEntry("usage", N_("Verbrauch"), "speedometer2", "/admin/usage", GROUP_ADMIN)
 # Key of the module whose section takes the instruments
 SCORES_MODULE = "noten"
@@ -1710,6 +1775,69 @@ def may_manage_shops(ctx: GroupContext) -> bool:
     """
     return any(
         module.shop_permission is not None and ctx.can(module.shop_permission)
+        for module in enabled_modules(ctx.group)
+    )
+
+
+def address_book_host(group: Group) -> ModuleSpec | None:
+    """Names the module whose menu holds the entry of the shared address book (#1435).
+
+    It depends on the group alone and never on the rights of the reader, so everybody in a club
+    finds the entry at the same place (decision of 30.12.2026): in the committee, and in the
+    bookkeeping only while the group has no committee. The order of the menus does not matter.
+
+    :param group: The group.
+    :return: The first module in registry order that uses the address book and is on, ``None``
+        without one.
+    """
+    return next(
+        (module for module in enabled_modules(group) if module.address_book is not None), None
+    )
+
+
+def _place_after(keys: list[str], after: str) -> int:
+    """Finds the place of an entry the core adds to the menu of a module.
+
+    :param keys: Keys of the entries that are there.
+    :param after: Key of the entry it follows.
+    :return: Index to insert at; the end when that entry is not there.
+    """
+    return keys.index(after) + 1 if after in keys else len(keys)
+
+
+def uses_addresses(group: Group) -> bool:
+    """Tells whether the group has an address book: a module it has on uses one (#1435).
+
+    :param group: The group.
+    :return: ``True`` with such a module.
+    """
+    return address_book_host(group) is not None
+
+
+def may_read_addresses(ctx: GroupContext) -> bool:
+    """Tells whether the user may read the shared address book of the group (#1435).
+
+    The one rule for the page, the API, the sidebar entry and the tile.
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for who holds ``AddressBookUse.read`` of a module the group has on.
+    """
+    return any(
+        module.address_book is not None and ctx.can(module.address_book.read)
+        for module in enabled_modules(ctx.group)
+    )
+
+
+def may_write_addresses(ctx: GroupContext) -> bool:
+    """Tells whether the user may add, change and delete entries of the address book (#1435).
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for who holds both rights of ``AddressBookUse`` of one module that is on.
+    """
+    return any(
+        module.address_book is not None
+        and ctx.can(module.address_book.read)
+        and ctx.can(module.address_book.write)
         for module in enabled_modules(ctx.group)
     )
 
@@ -1827,8 +1955,8 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
         score archive with the instruments), "Ausleihe" with the loan terms (when the group has
         scopes of them and the page opens for the user, ``slip_settings.may_open_terms_page``),
         "Einkauf" with the shop list (#490, ``may_manage_shops``) and "Auswertung" (statistics for
-        ``may_see_stats``, usage for who runs the group); only pages the role allows, sections
-        without one are left out.
+        ``may_see_stats``, the change log, #1458, usage for who runs the group); only pages the
+        role allows, sections without one are left out.
     """
     # Imported here: loans.terms reads the scopes from this registry
     from tutti.loans.slip_settings import may_open_terms_page
@@ -1841,7 +1969,10 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
         *(() if scores_on else (INSTRUMENTS_ENTRY,)),
         GROUP_EXPORT_ENTRY,
     )
-    evaluation = ((STATS_ENTRY,) if may_see_stats(ctx) else ()) + (USAGE_ENTRY,)
+    evaluation = ((STATS_ENTRY,) if may_see_stats(ctx) else ()) + (
+        CHANGE_LOG_ENTRY,
+        USAGE_ENTRY,
+    )
     has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
     candidates = [
         ("group", N_("Gruppe"), "people", group_entries),
@@ -1870,6 +2001,16 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
         if links:
             sections.append(NavSection(key, shown(label), icon, tuple(links)))
     return sections
+
+
+def separate_logs(ctx: GroupContext) -> list[NavLink]:
+    """Lists the logs the modules keep apart from the change log of the group (#1458).
+
+    :param ctx: Group, user and role of the request.
+    :return: Links to the pages the user may open.
+    """
+    entries = [entry for module in usable_modules(ctx) for entry in module.separate_logs]
+    return _links(entries, f"/g/{ctx.group.slug}", "", ctx)
 
 
 def group_admin_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:

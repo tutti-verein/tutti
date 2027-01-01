@@ -60,10 +60,15 @@ ANSWERED_BEFORE = {
 # Paths that are published but not frozen yet, because no app has proven them. ``docs/api`` marks
 # each of their routes as preliminary. A path can only be added before its first freeze: once it is
 # in ``RELEASED_FILE``, taking it out counts as a removed route.
-PRELIMINARY = {
-    # The start page "Für mich", frozen when the iOS app has it (#1370)
-    "/api/v1/g/{slug}/mine/blocks",
-    "/api/v1/g/{slug}/mine/blocks/preferences",
+_PART_REQUESTS = "/api/v1/g/{slug}/part-requests"
+PRELIMINARY: set[str] = {
+    # Printed parts musicians still need (#1467), until the apps have a page for them
+    _PART_REQUESTS,
+    f"{_PART_REQUESTS}/mine",
+    f"{_PART_REQUESTS}/mine/{{request_id}}",
+    f"{_PART_REQUESTS}/print.pdf",
+    f"{_PART_REQUESTS}/status",
+    f"{_PART_REQUESTS}/{{request_id}}",
 }
 
 

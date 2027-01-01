@@ -61,6 +61,8 @@ from tutti.project_links.kinds import (
     LinkableProject,
     ProjectDiscussion,
     ProjectDiscussionSource,
+    ProjectLetter,
+    ProjectLetterSource,
     ProjectLinkProvider,
     ProjectStand,
 )
@@ -757,4 +759,28 @@ def discussed(db: Session, ctx: GroupContext, project_id: uuid.UUID) -> list[Pro
     return sorted(entries, key=lambda e: (e.day, e.item_title or ""), reverse=True)
 
 
+def letters_for(db: Session, ctx: GroupContext, project_id: uuid.UUID) -> list[ProjectLetter]:
+    """Lists the letters that belong to a project, for its page (#1433).
+
+    :param db: Database session.
+    :param ctx: Group context of a member who may read the committee.
+    :param project_id: The project, of the group.
+    :return: The letters, drafts first, then the newest.
+    """
+    # Imported here: the module package imports this file when it builds its spec
+    from tutti.modules.ausschuss.letters import list_letters
+
+    return [
+        ProjectLetter(
+            id=letter.id,
+            subject=letter.subject,
+            day=letter.sent_on or letter.written_on,
+            sent=letter.sent_on is not None,
+            path=f"/committee/letters/{letter.id}",
+        )
+        for letter in list_letters(db, ctx.group, project_id=project_id)
+    ]
+
+
 PROJECT_DISCUSSIONS = ProjectDiscussionSource(permission=READ, discussed=discussed)
+PROJECT_LETTERS = ProjectLetterSource(permission=READ, letters=letters_for)

@@ -25,6 +25,7 @@ from tutti.groups.roles import COMMITTEE_KEY
 from tutti.models import (
     Group,
     MembershipSource,
+    ObjectEvent,
     PlanningPerson,
     RegisterAccessLink,
     RegisterPerson,
@@ -279,6 +280,9 @@ def test_claim_flow_lands_in_the_group_of_the_area(
     assert membership_of(db_session, kapelle, newcomer) is not None
     link = db_session.scalars(select(RegisterAccessLink)).one()
     assert link.used_at is not None and link.used_by_id == newcomer.id
+    # The history of the record names who used it (#1458)
+    events = db_session.scalars(select(ObjectEvent).where(ObjectEvent.object_id == anna.id)).all()
+    assert newcomer.id in {event.actor_id for event in events}
     # The same link a second time, as GET and as POST, is the normal 404 page
     assert client.get(f"{CLAIM}/{token}").status_code == 404
     assert client.post(f"{CLAIM}/{token}").status_code == 404

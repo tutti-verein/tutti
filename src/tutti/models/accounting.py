@@ -407,6 +407,10 @@ class AccountingSettings(Base):
     locked_until: Mapped[date | None] = mapped_column(Date)
     # From this amount on an expense claim needs two people (#699), empty for one
     second_approval_from: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    # What the blank sheet for expenses on paper says (#1429): where to hand it in, empty for the
+    # built-in sentence, and the text at the bottom
+    expense_sheet_note: Mapped[str] = _text(1000)
+    expense_sheet_footer: Mapped[str] = _text(1000)
     # Day the treasurers last got the mail about new expense claims
     expenses_told_on: Mapped[date | None] = mapped_column(Date)
     last_claim_number: Mapped[int] = mapped_column(Integer, default=0, server_default=sql_text("0"))
@@ -973,8 +977,9 @@ class AccountingProposal(Base):
     money_account_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("accounting_money_accounts.id", ondelete="SET NULL"), index=True
     )
+    # With the old value at hand, the receipt it leaves waits again (buchhaltung/events.py)
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("accounting_documents.id"), index=True
+        ForeignKey("accounting_documents.id"), index=True, active_history=True
     )
     status: Mapped[ProposalStatus] = mapped_column(
         string_enum(ProposalStatus), default=ProposalStatus.OPEN, server_default="open"
@@ -1601,9 +1606,9 @@ class AccountingDonation(Base):
     purchase_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     origin: Mapped[DonationOrigin | None] = mapped_column(string_enum(DonationOrigin))
     valuation: Mapped[str] = _text(300)
-    # The invoice or report the value comes from
+    # The invoice or report the value comes from; the old value stays at hand like above
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("accounting_documents.id", ondelete="SET NULL")
+        ForeignKey("accounting_documents.id", ondelete="SET NULL"), active_history=True
     )
     created_by_id: Mapped[uuid.UUID | None] = _user_id()
     change_seq: Mapped[int] = _change_seq()

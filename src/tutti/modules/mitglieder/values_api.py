@@ -41,6 +41,10 @@ class RegisterValueOut(ResponseModel):
         "end the membership, `external`, `helper` and `guest` are no members; `null` is a "
         "membership without a rule of its own (#1066)"
     )
+    other_club: bool = Field(
+        description="Only for `status`: the time was spent in another club of the association. It "
+        "counts for the honours, except for those with `own_club_only` (#1440)"
+    )
     position: int = Field(description="Place in the list; the first running status is the main one")
     group_id: uuid.UUID | None = Field(description="Group an area stands for, only for `area`")
     role_id: uuid.UUID | None = Field(
@@ -85,6 +89,7 @@ class RegisterValueIn(RequestModel):
         description="Only for `status`, see the answer; left out, a name Tutti starts with "
         "(`Ausgetreten`) brings its own, `null` is a membership without a rule of its own",
     )
+    other_club: bool = Field(False, description="Only for `status`, see the answer")
 
 
 class RegisterValuePatch(RequestModel):
@@ -102,6 +107,7 @@ class RegisterValuePatch(RequestModel):
     meaning: StatusMeaning | None = Field(
         None, description="Only for `status`; `null` for a membership without a rule of its own"
     )
+    other_club: Omittable[bool] = Field(None, description="Only for `status`")
 
 
 class RegisterValueOrder(RequestModel):
@@ -126,6 +132,7 @@ def to_out(row: service.ValueRow) -> RegisterValueOut:
         kind=value.kind,
         name=value.name,
         meaning=value.meaning,
+        other_club=value.other_club,
         position=value.position,
         group_id=value.group_id,
         role_id=value.role_id,
@@ -198,6 +205,7 @@ def post_value(
             reverse_name=body.reverse_name,
             guardian=body.guardian,
             meaning=body.meaning,
+            other_club=body.other_club,
             by_name="meaning" not in body.model_fields_set,
             ctx=ctx,
         )

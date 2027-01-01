@@ -175,8 +175,8 @@ msgstr "Create the first meeting, preferably from a template."
 msgid "Ohne Vorlage"
 msgstr "No template"
 
-msgid "Rubriken, Ort, Uhrzeit und die Besetzung des Tages werden übernommen."
-msgstr "Rubrics, place, time and the line-up of the day are taken over."
+msgid "Rubriken, Ort, Uhrzeit und die Mitglieder des Ausschusses am Sitzungstag werden übernommen."
+msgstr "Rubrics, place, time and the members of the committee on the day of the meeting are taken over."
 
 msgid "{num} Punkt übernommen."
 msgid_plural "{num} Punkte übernommen."

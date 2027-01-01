@@ -12,16 +12,36 @@ that: their history needs the right for confidential items until a filter by
 from dataclasses import replace
 from functools import partial
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.history.found import named_in_group
 from tutti.history.kinds import HistoryKind
 from tutti.history.people import known_people
 from tutti.history.service import history_kind_for
 from tutti.i18n import _l
-from tutti.models import CommitteeAttendance, CommitteeMeeting, MeetingKind
+from tutti.models import (
+    CommitteeAppointment,
+    CommitteeBylaw,
+    CommitteeLetter,
+    CommitteeMeeting,
+    CommitteeOffice,
+    CommitteeTemplate,
+    CommitteeTopic,
+    MeetingKind,
+)
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, RELEASE, TEMPLATES, WRITE
+from tutti.modules.ausschuss.history_objects import (
+    find_bylaw_versions,
+    find_decisions,
+    find_elections,
+    find_items,
+    find_meetings,
+    find_rubrics,
+    find_seats,
+    find_tasks,
+    names_of_meetings,
+)
 from tutti.modules.ausschuss.history_text import (
     APPOINTMENT_LABELS,
     SEAT_KIND_LABELS,
@@ -45,7 +65,19 @@ APPOINTMENT_KIND = "ausschuss.appointment"
 BYLAW_KIND = "ausschuss.bylaw"
 BYLAW_VERSION_KIND = "ausschuss.bylaw_version"
 ELECTION_KIND = "ausschuss.election"
+LETTER_KIND = "ausschuss.letter"
 
+# The rules of procedure of a template and of a meeting, written by ``quorum.recorded_rules``
+RULE_LABELS: dict[str, str] = {
+    "quorum_mode": _l("Beschlussfähigkeit"),
+    # One entry "1/2" instead of numerator and denominator
+    "quorum_share": _l("Anteil für die Beschlussfähigkeit"),
+    "online_counts": _l("Online zählt als anwesend"),
+    "default_majority": _l("Standardmehrheit"),
+    "casting_vote": _l("Stichentscheid der Leitung"),
+    "chair_from_offices": _l("Leitung laut Ämtern"),
+    "signature_lines": _l("Unterschriftszeilen"),
+}
 MEETING_FIELDS: dict[str, str] = {
     "title": _l("Titel"),
     "day": _l("Tag"),
@@ -64,6 +96,7 @@ MEETING_FIELDS: dict[str, str] = {
     "notice_form": _l("Art der Bekanntmachung"),
     "motion_days": _l("Antragsfrist in Tagen"),
     "extraordinary": _l("Außerordentlich"),
+    **RULE_LABELS,
 }
 ITEM_FIELDS: dict[str, str] = {
     "title": _l("Titel"),
@@ -117,14 +150,7 @@ TEMPLATE_FIELDS: dict[str, str] = {
     "starts_at": _l("Beginn"),
     "ends_at": _l("Ende"),
     "is_default": _l("Standard"),
-    "quorum_mode": _l("Beschlussfähigkeit"),
-    # One entry "1/2", written by ``templates.recorded_values`` instead of numerator and denominator
-    "quorum_share": _l("Anteil für die Beschlussfähigkeit"),
-    "online_counts": _l("Online zählt als anwesend"),
-    "default_majority": _l("Standardmehrheit"),
-    "casting_vote": _l("Stichentscheid der Leitung"),
-    "chair_from_offices": _l("Leitung laut Ämtern"),
-    "signature_lines": _l("Unterschriftszeilen"),
+    **RULE_LABELS,
     "kind": _l("Art der Sitzung"),
     "notice_days": _l("Einberufungsfrist in Tagen"),
     "notice_form": _l("Art der Bekanntmachung"),
@@ -175,6 +201,14 @@ APPOINTMENT_FIELDS: dict[str, str] = {
     "reply_sent": _l("Antwort verschickt"),
     "terms": _l("Bedingungen"),
     "note": _l("Notiz"),
+}
+# Without the text and the recipients: both may name third persons, a history would outlive them
+LETTER_FIELDS: dict[str, str] = {
+    "subject": _l("Betreff"),
+    "place": _l("Ort"),
+    "written_on": _l("Datum"),
+    "signer": _l("Unterzeichnet von"),
+    "signer_role": _l("Funktion"),
 }
 BYLAW_FIELDS: dict[str, str] = {
     "title": _l("Titel"),
@@ -242,6 +276,14 @@ APPOINTMENT_EVENTS = {
     "status": _l("Status geändert"),
     "reply_sent": _l("Antwort verschickt"),
 }
+LETTER_EVENTS = {
+    # The text, salutation or closing changed; the details do not hold them
+    "text": _l("Text geändert"),
+    "recipients": _l("Empfänger geändert"),
+    "project": _l("Projekt geändert"),
+    # Marked as sent; the PDF was stored and the letter is closed
+    "mailed": _l("Als verschickt markiert"),
+}
 ELECTION_EVENTS = {
     # The result was taken over into the line-up of the offices (#755)
     "adopted": _l("In die Besetzung übernommen"),
@@ -266,6 +308,7 @@ MEETING_HISTORY_KIND = HistoryKind(
     change_events=frozenset({"status"}),
     # Names nobody until ``meeting_history_kind`` gives the names the reader may see
     event_text=partial(meeting_event, None),
+    find_objects=find_meetings,
 )
 ITEM_HISTORY_KIND = HistoryKind(
     ITEM_KIND,
@@ -277,6 +320,7 @@ ITEM_HISTORY_KIND = HistoryKind(
     # Only the outcome is stored directly as ``[old, new]``
     change_text=item_change,
     change_events=frozenset({"updated", "deferred"}),
+    find_objects=find_items,
 )
 TOPIC_HISTORY_KIND = HistoryKind(
     TOPIC_KIND,
@@ -285,6 +329,7 @@ TOPIC_HISTORY_KIND = HistoryKind(
     write_permission=RELEASE,
     events=TOPIC_EVENTS,
     fields=TOPIC_FIELDS,
+    find_objects=named_in_group(CommitteeTopic.title, "/committee/topics/{}"),
 )
 DECISION_HISTORY_KIND = HistoryKind(
     DECISION_KIND,
@@ -295,6 +340,7 @@ DECISION_HISTORY_KIND = HistoryKind(
     fields=DECISION_FIELDS,
     amounts=frozenset({"amount"}),
     present=present_committee_event,
+    find_objects=find_decisions,
 )
 TASK_HISTORY_KIND = HistoryKind(
     TASK_KIND,
@@ -303,6 +349,7 @@ TASK_HISTORY_KIND = HistoryKind(
     write_permission=RELEASE,
     events=TASK_EVENTS,
     fields=TASK_FIELDS,
+    find_objects=find_tasks,
 )
 # Setup objects hold no confidential content, every reader of the minutes may read their history
 RUBRIC_HISTORY_KIND = HistoryKind(
@@ -313,6 +360,7 @@ RUBRIC_HISTORY_KIND = HistoryKind(
     events=RUBRIC_EVENTS,
     fields=RUBRIC_FIELDS,
     event_text=partial(rubric_event, ()),
+    find_objects=find_rubrics,
 )
 TEMPLATE_HISTORY_KIND = HistoryKind(
     TEMPLATE_KIND,
@@ -322,6 +370,9 @@ TEMPLATE_HISTORY_KIND = HistoryKind(
     events=TEMPLATE_EVENTS,
     fields=TEMPLATE_FIELDS,
     present=present_committee_event,
+    find_objects=named_in_group(
+        CommitteeTemplate.name, "/committee/templates/{}", opens_with=TEMPLATES
+    ),
 )
 OFFICE_HISTORY_KIND = HistoryKind(
     OFFICE_KIND,
@@ -331,6 +382,9 @@ OFFICE_HISTORY_KIND = HistoryKind(
     events={},
     fields=OFFICE_FIELDS,
     labels={"appointment": APPOINTMENT_LABELS},
+    find_objects=named_in_group(
+        CommitteeOffice.name, "/committee/offices?history={}", opens_with=TEMPLATES
+    ),
 )
 SEAT_HISTORY_KIND = HistoryKind(
     SEAT_KIND,
@@ -340,6 +394,7 @@ SEAT_HISTORY_KIND = HistoryKind(
     events=SEAT_EVENTS,
     fields=SEAT_FIELDS,
     labels={"kind": SEAT_KIND_LABELS},
+    find_objects=find_seats,
 )
 APPOINTMENT_HISTORY_KIND = HistoryKind(
     APPOINTMENT_KIND,
@@ -348,6 +403,9 @@ APPOINTMENT_HISTORY_KIND = HistoryKind(
     write_permission=WRITE,
     events=APPOINTMENT_EVENTS,
     fields=APPOINTMENT_FIELDS,
+    find_objects=named_in_group(
+        CommitteeAppointment.title, "/committee/appointments#appointment-{}"
+    ),
 )
 ELECTION_HISTORY_KIND = HistoryKind(
     ELECTION_KIND,
@@ -356,6 +414,16 @@ ELECTION_HISTORY_KIND = HistoryKind(
     write_permission=WRITE,
     events=ELECTION_EVENTS,
     fields=ELECTION_FIELDS,
+    find_objects=find_elections,
+)
+LETTER_HISTORY_KIND = HistoryKind(
+    LETTER_KIND,
+    _l("Schreiben"),
+    read_permission=READ,
+    write_permission=WRITE,
+    events=LETTER_EVENTS,
+    fields=LETTER_FIELDS,
+    find_objects=named_in_group(CommitteeLetter.subject, "/committee/letters/{}"),
 )
 # Drafts of regulations are for who maintains them; the history shows no text, but who changed what
 BYLAW_HISTORY_KIND = HistoryKind(
@@ -365,6 +433,7 @@ BYLAW_HISTORY_KIND = HistoryKind(
     write_permission=TEMPLATES,
     events=BYLAW_EVENTS,
     fields=BYLAW_FIELDS,
+    find_objects=named_in_group(CommitteeBylaw.title, "/committee/bylaws/{}"),
 )
 BYLAW_VERSION_HISTORY_KIND = HistoryKind(
     BYLAW_VERSION_KIND,
@@ -373,6 +442,7 @@ BYLAW_VERSION_HISTORY_KIND = HistoryKind(
     write_permission=TEMPLATES,
     events=BYLAW_VERSION_EVENTS,
     fields={"label": _l("Name der Fassung")},
+    find_objects=find_bylaw_versions,
 )
 
 HISTORY_KINDS = (
@@ -387,6 +457,7 @@ HISTORY_KINDS = (
     OFFICE_HISTORY_KIND,
     APPOINTMENT_HISTORY_KIND,
     ELECTION_HISTORY_KIND,
+    LETTER_HISTORY_KIND,
     BYLAW_HISTORY_KIND,
     BYLAW_VERSION_HISTORY_KIND,
 )
@@ -404,12 +475,7 @@ def meeting_history_kind(db: Session, ctx: GroupContext, meeting: CommitteeMeeti
     kind = history_kind_for(ctx, MEETING_KIND)
     if meeting.kind == MeetingKind.GENERAL_ASSEMBLY:
         return kind
-    entered = [
-        select(CommitteeAttendance.name).where(CommitteeAttendance.meeting_id == meeting.id),
-        select(CommitteeMeeting.chair_name).where(CommitteeMeeting.id == meeting.id),
-        select(CommitteeMeeting.minutes_by_name).where(CommitteeMeeting.id == meeting.id),
-    ]
-    people = known_people(db, meeting.group_id, *entered)
+    people = names_of_meetings(db, meeting.group_id, [meeting.id])[meeting.id]
     return replace(kind, event_text=partial(meeting_event, people))
 
 

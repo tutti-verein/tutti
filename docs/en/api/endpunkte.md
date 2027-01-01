@@ -197,6 +197,10 @@ Overview:
 | `PUT /g/{slug}/loan-terms/{scope}` | Member with write right for the area | Core |
 | `GET /g/{slug}/shops` | Member | Core |
 | `PUT /g/{slug}/shops` | Member with write right for a module with purchase data | Core |
+| `GET /g/{slug}/addresses` | Member with `ausschuss.lesen` or `buchhaltung.buchen` | Core |
+| `POST /g/{slug}/addresses` | Member with `ausschuss.lesen` and `ausschuss.schreiben` or `buchhaltung.buchen` | Core |
+| `PATCH /g/{slug}/addresses/{address_id}` | Member with `ausschuss.lesen` and `ausschuss.schreiben` or `buchhaltung.buchen` | Core |
+| `DELETE /g/{slug}/addresses/{address_id}` | Member with `ausschuss.lesen` and `ausschuss.schreiben` or `buchhaltung.buchen` | Core |
 | `GET /g/{slug}/slip-settings` | Member | Core |
 | `PUT /g/{slug}/slip-settings` | Group administrator or member with the write permission of a lending module | Core |
 | `GET /g/{slug}/accounting-status` | Member with `noten.schreiben`, `inventar.schreiben` or `organisation.kasse` | noten, inventar, organisation |
@@ -206,6 +210,9 @@ Overview:
 | `PUT /g/{slug}/roles/{role_id}` | Owner | Core |
 | `DELETE /g/{slug}/roles/{role_id}` | Owner | Core |
 | `GET /g/{slug}/roles/log` | Owner | Core |
+| `GET /g/{slug}/change-log` | Member with `gruppe.protokoll` | Core |
+| `GET /g/{slug}/change-log.csv` | Member with `gruppe.protokoll` | Core |
+| `GET /g/{slug}/change-log/filters` | Member with `gruppe.protokoll` | Core |
 | `GET /g/{slug}/members` | Owner | Core |
 | `PUT /g/{slug}/members/{membership_id}/roles` | Owner | Core |
 | `GET /g/{slug}/members/candidates` | Group admin | Core |
@@ -267,6 +274,14 @@ Overview:
 | `GET /g/{slug}/folder/{setlist_id}/forscore` | Member | noten |
 | `GET /g/{slug}/folder/{setlist_id}/exports/{export_id}` | Member (requester) | noten |
 | `GET /g/{slug}/folder/{setlist_id}/exports/{export_id}/file` | Member (requester) | noten |
+| `GET /g/{slug}/part-requests` | Music librarian | noten |
+| `POST /g/{slug}/part-requests` | Music librarian | noten |
+| `POST /g/{slug}/part-requests/status` | Music librarian | noten |
+| `GET /g/{slug}/part-requests/print.pdf` | Music librarian | noten |
+| `DELETE /g/{slug}/part-requests/{request_id}` | Music librarian | noten |
+| `GET /g/{slug}/part-requests/mine` | Member | noten |
+| `POST /g/{slug}/part-requests/mine` | Member | noten |
+| `DELETE /g/{slug}/part-requests/mine/{request_id}` | Member | noten |
 | `POST /g/{slug}/stock-import` | Music librarian | noten |
 | `POST /g/{slug}/forscore-sync/read` | Music librarian | noten |
 | `POST /g/{slug}/forscore-sync` | Music librarian | noten |
@@ -523,7 +538,7 @@ Overview:
 | `POST /g/{slug}/committee/meetings/import` | Member with `ausschuss.schreiben` (immediate closing: `ausschuss.freigeben`) | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/import-close` | Member with `ausschuss.freigeben` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.lesen` | ausschuss |
-| `PATCH /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.schreiben`, for `rules` with `ausschuss.vorlagen` | ausschuss |
 | `DELETE /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.freigeben` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/events` | Member with `ausschuss.lesen` | ausschuss |
 | `POST /g/{slug}/committee/meetings/{meeting_id}/events` | Member with `ausschuss.freigeben` | ausschuss |
@@ -582,6 +597,22 @@ Overview:
 | `POST /g/{slug}/committee/birthdays/from-register` | like `GET …/register` | ausschuss |
 | `PATCH /g/{slug}/committee/birthdays/{birthday_id}` | Member with `ausschuss.schreiben` | ausschuss |
 | `DELETE /g/{slug}/committee/birthdays/{birthday_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/letters` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/letters` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/letters/{letter_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/letters/{letter_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/letters/{letter_id}` | Member with `ausschuss.schreiben` (sent letter: also `ausschuss.freigeben`) | ausschuss |
+| `POST /g/{slug}/committee/letters/{letter_id}/mark-sent` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/letters/{letter_id}/copy` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/letters/{letter_id}/events` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/letters/{letter_id}/events` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/letters/{letter_id}/pdf` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/letter-templates` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/letter-templates` | Member with `ausschuss.vorlagen` | ausschuss |
+| `PATCH /g/{slug}/committee/letter-templates/{letter_template_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/letter-templates/{letter_template_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/letter-settings` | Member with `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/letter-settings` | Member with `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/tasks` | Member with `ausschuss.lesen` | ausschuss |
 | `POST /g/{slug}/committee/tasks` | Member with `ausschuss.schreiben` | ausschuss |
 | `PATCH /g/{slug}/committee/tasks/{committee_task_id}` | Member with `ausschuss.schreiben` | ausschuss |
@@ -660,6 +691,13 @@ Overview:
 | `GET /g/{slug}/register/sync` | Member with `mitglieder.lesen`; fields with visibility `bearbeiten` and photos that are not shared only with `mitglieder.bearbeiten` | mitglieder |
 | `GET /g/{slug}/register/upcoming` | Member with `mitglieder.lesen`; mandates only with `mitglieder.beitraege`, open notices only with `mitglieder.bearbeiten`, erasures due only with `mitglieder.einrichten` | mitglieder |
 | `GET /g/{slug}/register/lists/{list_kind}` | Member with `mitglieder.lesen` | mitglieder |
+| `GET /g/{slug}/register/own-lists` | Member with `mitglieder.lesen`; custom fields with visibility `bearbeiten` only with `mitglieder.bearbeiten` | mitglieder |
+| `POST /g/{slug}/register/own-lists` | Member with `mitglieder.bearbeiten` | mitglieder |
+| `GET /g/{slug}/register/own-lists/{own_list_id}` | Member with `mitglieder.lesen`; custom fields with visibility `bearbeiten` only with `mitglieder.bearbeiten` | mitglieder |
+| `GET /g/{slug}/register/own-lists/{own_list_id}/table` | Member with `mitglieder.lesen`; custom fields with visibility `bearbeiten` only with `mitglieder.bearbeiten` | mitglieder |
+| `PATCH /g/{slug}/register/own-lists/{own_list_id}` | as for `POST` | mitglieder |
+| `POST /g/{slug}/register/own-lists/{own_list_id}/copy` | as for `POST` | mitglieder |
+| `DELETE /g/{slug}/register/own-lists/{own_list_id}` | as for `POST` | mitglieder |
 | `GET /g/{slug}/register/privacy` | Member with `mitglieder.einrichten` | mitglieder |
 | `PUT /g/{slug}/register/privacy` | Member with `mitglieder.einrichten` | mitglieder |
 | `POST /g/{slug}/register/privacy/{person_id}/erase` | Member with `mitglieder.einrichten` | mitglieder |
@@ -710,6 +748,8 @@ Overview:
 | `PUT /g/{slug}/register/honour-catalog/order` | as `POST` | mitglieder |
 | `PATCH /g/{slug}/register/honour-catalog/{honour_id}` | as `POST` | mitglieder |
 | `DELETE /g/{slug}/register/honour-catalog/{honour_id}` | as `POST` | mitglieder |
+| `GET /g/{slug}/register/honour-settings` | member with `mitglieder.lesen` | mitglieder |
+| `PATCH /g/{slug}/register/honour-settings` | member with `mitglieder.einrichten` | mitglieder |
 | `GET /g/{slug}/register/people/{person_id}/honours` | member with `mitglieder.lesen` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/honours` | member with `mitglieder.bearbeiten` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}` | as `POST` | mitglieder |
@@ -717,6 +757,8 @@ Overview:
 | `GET /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | member with `mitglieder.lesen` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | member with `mitglieder.bearbeiten` | mitglieder |
 | `DELETE /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/certificate` | as `POST` | mitglieder |
+| `GET /g/{slug}/register/honours/honorary` | member with `mitglieder.lesen` | mitglieder |
+| `POST /g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/honorary-status` | member with `mitglieder.bearbeiten` | mitglieder |
 | `GET /g/{slug}/register/honours/due` | member with `mitglieder.lesen` | mitglieder |
 | `GET /g/{slug}/register/honours/due.csv` | as `GET` | mitglieder |
 | `POST /g/{slug}/register/honours/plan` | member with `mitglieder.bearbeiten` | mitglieder |
@@ -740,6 +782,9 @@ Overview:
 | `DELETE /g/{slug}/register/fee-kinds/{fee_kind_id}` | as `POST` | mitglieder |
 | `GET /g/{slug}/register/fee-settings` | member with `mitglieder.beitraege` or `mitglieder.einrichten` | mitglieder |
 | `PATCH /g/{slug}/register/fee-settings` | member with `mitglieder.einrichten` | mitglieder |
+| `GET /g/{slug}/register/joining-forms` | member with `mitglieder.lesen` | mitglieder |
+| `PATCH /g/{slug}/register/joining-forms/{books_id}` | member with `mitglieder.einrichten` | mitglieder |
+| `GET /g/{slug}/register/joining-forms/{books_id}/form.pdf` | member with `mitglieder.lesen` | mitglieder |
 | `GET /g/{slug}/register/people/{person_id}/fees` | member with `mitglieder.beitraege` | mitglieder |
 | `POST /g/{slug}/register/people/{person_id}/fees` | as `GET` | mitglieder |
 | `PATCH /g/{slug}/register/people/{person_id}/fees/{fee_id}` | as `GET` | mitglieder |
@@ -896,6 +941,7 @@ Overview:
 | `DELETE /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}` | Member with `buchhaltung.auslagen` | buchhaltung |
 | `GET /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}/file` | Member with `buchhaltung.auslagen` | buchhaltung |
 | `PUT /g/{slug}/accounting/my-expenses/{accounting_expense_claim_id}/file` | Member with `buchhaltung.auslagen` | buchhaltung |
+| `GET /g/{slug}/accounting/expense-sheet.pdf` | member with `buchhaltung.auslagen`, `buchhaltung.lesen`, `buchhaltung.buchen` or `buchhaltung.freigeben` | buchhaltung |
 | `GET /g/{slug}/accounting/expenses` | Member with `buchhaltung.lesen`, `buchhaltung.buchen` or `buchhaltung.freigeben` | buchhaltung |
 | `POST /g/{slug}/accounting/expenses` | Member with `buchhaltung.buchen` | buchhaltung |
 | `GET /g/{slug}/accounting/expenses/members` | Member with `buchhaltung.buchen` | buchhaltung |
@@ -1256,7 +1302,7 @@ Lists the tiles of the overview of the group, sorted into areas (#668): everythi
 
 - **Role:** member. **Module:** Core.
 - **Query:** `include_hidden` (boolean, default `false`): include hidden tiles.
-- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the order of the sidebar (#735: "Für mich", modules, "Ausleihe", "Weiteres"), the tiles of an area in the member's own order (#672). Only tiles of enabled modules that the user may open appear (the tiles "Statute" and "General meetings" also without `ausschuss.lesen`, for holders of the statute rights); areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `position` of the areas rises along the list and is the position in that order, not a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
+- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the order of the sidebar (#735: "Für mich", modules, "Ausleihe", "Weiteres"), the tiles of an area in the member's own order (#672). Only tiles of enabled modules that the user may open appear (the tiles "Statute" and "General meetings" also without `ausschuss.lesen`, for holders of the statute rights); areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `position` of the areas rises along the list and is the position in that order, not a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`. The tile `addresses` ("Adressbuch", #1435) is in the area of the committee after "Schreiben", in a group without the committee in the area of the accounting.
 - **Paths:** `path` is relative to the group (`/music`); the web path has `/g/{slug}` in front.
 - **Icons:** `icon` is the name of a Bootstrap Icons icon without prefix (`file-music`). The apps map it to a symbol of their own (SF Symbols, Material); an unknown name gets a neutral symbol.
 - **Keys:** `key` of area and tile is stable and never reused for another meaning; title and path may change.
@@ -1292,7 +1338,6 @@ Lists the member's own open tasks from all modules of the group in one list (#59
 
 Lists the blocks of the start page "For me" with the member's own open things (#1365): tasks, next shifts, open signatures, own expenses with a question and drafts, issued equipment without a confirmed receipt, and the folder. The start page on the web shows the same blocks but leaves out those without an entry.
 
-- **Preliminary:** may still change, see [Versioning](README.md#versioning).
 - **Role:** any member of the group. **Module:** Core.
 - **Query:** `include_hidden` (boolean, default `false`): include hidden blocks, then with `hidden: true`.
 - **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), the blocks in the member's order, empty ones too (`total` is `0` then). A block is missing when the group has switched its module off or the member lacks the permission: `tasks` as in `GET …/mine/tasks`, `shifts` with `organisation.eigene`, `signatures` with `ausschuss.eigene`, `expenses` with `buchhaltung.auslagen`, `receipts` with `inventar.eigene`, `folder` with `noten.lesen`. With `ETag`: a request with `If-None-Match` answers `304` without content while nothing has changed.
@@ -1303,7 +1348,6 @@ Lists the blocks of the start page "For me" with the member's own open things (#
 
 Sets the member's own layout of the start page "For me" in this group as a whole (#1365): order and hide blocks. The layout belongs to the membership and applies to this group only; the web and the apps share it. It is independent of the layout of the tiles (`…/overview/preferences`).
 
-- **Preliminary:** may still change, see [Versioning](README.md#versioning).
 - **Role:** any member of the group. **Module:** Core.
 - **Body:** [`HomePreferencesIn`](modelle.md#homepreferencesin).
 - **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), like `GET …/mine/blocks?include_hidden=true`. Blocks missing from `blocks` (new ones too) follow behind their default predecessor.
@@ -1314,7 +1358,6 @@ Sets the member's own layout of the start page "For me" in this group as a whole
 
 Resets the member's layout of the start page "For me" of this group to the default (#1365): tasks, shifts, signatures, expenses, confirm receipt, folder, nothing hidden.
 
-- **Preliminary:** may still change, see [Versioning](README.md#versioning).
 - **Role:** any member of the group. **Module:** Core.
 - **Response `200`:** [`HomeBlocksOut`](modelle.md#homeblocksout), like `GET …/mine/blocks?include_hidden=true`. Without a stored layout nothing changes.
 - **Errors:** `401`, `403`, `404` as for `PUT`.
@@ -1973,6 +2016,42 @@ Replaces the shop list. Spaces at the edges are dropped, multiple spaces become 
 - **Response `200`:** [`ShopsOut`](modelle.md#shopsout) with the saved list
 - **Errors:** `403` without the permission, `422` for a value over 200 characters or more than 200 shops
 
+### GET /api/v1/g/{slug}/addresses
+
+Lists the address book of the group by name: other clubs, companies and offices it writes to. The committee and the accounting share it (#1435); it is there while the group has at least one of the two modules on, and a permission only counts while its module is on. The contacts of the organisation are a list of their own.
+
+- **Role:** member with `ausschuss.lesen` or `buchhaltung.buchen`. **Module:** core.
+- **Parameters:** `q` (text, no): text in name, contact person, address or email address.
+- **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
+- **Response `200`:** [`AddressPage`](modelle.md#addresspage)
+- **Errors:** `403` without the permission, `404` when both modules are off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/addresses
+
+Adds an entry to the address book, at most 1000 per group.
+
+- **Role:** member with `ausschuss.lesen` and `ausschuss.schreiben`, or with `buchhaltung.buchen`. **Module:** core.
+- **Body:** [`AddressInput`](modelle.md#addressinput)
+- **Response `201`:** [`AddressOut`](modelle.md#addressout)
+- **Errors:** `403` without the permission, `404` when both modules are off, `422` for a broken rule: more than six lines of address, not an email address, too many entries.
+
+### PATCH /api/v1/g/{slug}/addresses/{address_id}
+
+Changes an entry; only the fields sent change, `null` empties all but `name`. Drafts of letters to this entry follow, sent letters stay as they were.
+
+- **Role:** member with `ausschuss.lesen` and `ausschuss.schreiben`, or with `buchhaltung.buchen`. **Module:** core.
+- **Body:** [`AddressPatch`](modelle.md#addresspatch)
+- **Response `200`:** [`AddressOut`](modelle.md#addressout)
+- **Errors:** `403` without the permission, `404` for an unknown or foreign entry, `422` for a broken rule.
+
+### DELETE /api/v1/g/{slug}/addresses/{address_id}
+
+Deletes an entry. Letters keep the address they were given.
+
+- **Role:** member with `ausschuss.lesen` and `ausschuss.schreiben`, or with `buchhaltung.buchen`. **Module:** core.
+- **Response `204`:** no content.
+- **Errors:** `403` without the permission, `404` for an unknown or foreign entry.
+
 ### Signatures on the slip
 
 A group can have its loan and issue slip printed with lines to sign (#420); the default is off. Then a confirmation of receipt follows after the loan terms: "Mit meiner Unterschrift bestätige ich, die oben aufgeführten Gegenstände (bzw. Notensätze) erhalten zu haben.", with loan terms on the slip "… erhalten und die Leihbedingungen zur Kenntnis genommen zu haben." Below are lines for "Ort, Datum", "Unterschrift Empfänger", and "Unterschrift Ausgebender", with `guardian_line` additionally "Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)". Tutti stores no date of birth, so this line appears on every slip as long as it is switched on, and only together with the other lines. The block always sits entirely on one page. The signed slip is not stored in Tutti.
@@ -2256,6 +2335,38 @@ The change log: who changed which role or assignment and when.
 - **Role:** Owner. **Module:** Core.
 - **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
 - **Response `200`:** [`RoleLogPage`](modelle.md#rolelogpage), the newest entry first
+
+### GET /api/v1/g/{slug}/change-log
+
+The changes of all modules of the group in one list (#1458): who changed what and when. An entry appears only if the caller may read the history of its object, `total` counts only these. Of objects of the whole club (member records, accounting) the changes made in this group are listed. What belongs to no module has the key `gruppe` as `module`: `gruppe.settings` (settings, value lists, loan terms), `gruppe.address` (address book) and `gruppe.role` (the same entries as [`GET …/roles/log`](#get-apiv1gslugroleslog), here `object_id` is the ID of the entry).
+
+- **Role:** Member with `gruppe.protokoll`. **Module:** Core.
+- **Query parameters**, all freely combined; a value that is unknown or not visible to the caller gives an empty list:
+  - `starts_on`, `ends_on`: first and last day (`YYYY-MM-DD`)
+  - `person`: ID of a user, `name:<name>` for somebody whose account is deleted, `none` for entries without a person
+  - `module`: key of a module
+  - `kind`: kind of the object, for example `inventar.item`
+  - `event`: what happened, for example `deleted`
+  - `origin`: `web`, `app`, `assistant` or `none` for entries without an origin
+- **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
+- **Response `200`:** [`ChangeLogPage`](modelle.md#changelogpage), the newest entry first
+- **Errors:** `422` for an invalid day or an unknown `origin`
+
+### GET /api/v1/g/{slug}/change-log.csv
+
+The change log as a CSV file (semicolon, UTF-8 with BOM), with the same filters and the same restrictions as the list. Columns: day, time (both local), person, origin, module, kind of object, object, condition ("no longer exists" or empty), event, details and note, all in the language of the request. The file holds at most the newest 10,000 hits; `total` of the list tells how many there are.
+
+- **Role:** Member with `gruppe.protokoll`. **Module:** Core.
+- **Query parameters:** `starts_on`, `ends_on`, `person`, `module`, `kind`, `event`, `origin` as for the list, without pages
+- **Response `200`:** `text/csv`
+- **Errors:** `422` for an invalid day or an unknown `origin`, `429` for too many exports (limit “export”)
+
+### GET /api/v1/g/{slug}/change-log/filters
+
+What the filters of the change log take, with names in the language of the request. Here too only what the caller may see: somebody who only worked in a hidden module is missing among the people.
+
+- **Role:** Member with `gruppe.protokoll`. **Module:** Core.
+- **Response `200`:** [`ChangeLogFiltersOut`](modelle.md#changelogfiltersout)
 
 ### GET /api/v1/g/{slug}/members
 
@@ -2545,8 +2656,8 @@ Finds pieces in the catalog so the Music librarian uses an existing one instead 
 
 Suggests existing values for an input field so a spelling does not fall apart into variants (for example a composer in three spellings).
 
-- **Role:** member with the permission the field requires. For the fields of the `noten` module this is `noten.schreiben`; only `noten.loan_recipient` requires `noten.ausleihen`. **Module:** the field's module.
-- **Path:** `field` is `<module>.<field>`. Currently: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location`, and `noten.loan_recipient` (members of the group and earlier free-text recipients). The shop no longer has suggestions; it is chosen from the shop list (`GET /g/{slug}/shops`, #490). In the `inventar` module, among others, `inventar.maintenance_provider` (companies of earlier maintenance and repairs, permission `inventar.schreiben`). In the `organisation` module (permission `organisation.schreiben`): `organisation.location` (locations of the group's projects) and `organisation.person` (names of people without an account entered as text as a project's lead or on work packages and tasks; members are chosen from the member list and are not in it).
+- **Role:** member with the permission the field requires. For the fields of the `noten` module this is `noten.schreiben`; only `noten.loan_recipient` requires `noten.ausleihen` and `noten.part_request_piece` `noten.lesen`. **Module:** the field's module.
+- **Path:** `field` is `<module>.<field>`. Currently: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location`, `noten.loan_recipient` (members of the group and earlier free-text recipients), `noten.part_request_person` (members of the group, #1467), and `noten.part_request_piece` (score sets of the group, #1467). The shop no longer has suggestions; it is chosen from the shop list (`GET /g/{slug}/shops`, #490). In the `inventar` module, among others, `inventar.maintenance_provider` (companies of earlier maintenance and repairs, permission `inventar.schreiben`). In the `organisation` module (permission `organisation.schreiben`): `organisation.location` (locations of the group's projects) and `organisation.person` (names of people without an account entered as text as a project's lead or on work packages and tasks; members are chosen from the member list and are not in it).
 - **Query:** `q` (text, optional, at most 200 characters), the input so far.
 - **Response `200`:** list of [`SuggestionOut`](modelle.md#suggestionout), at most 10. Order: matches that begin with `q` first, then similar spellings, then more frequent ones. Without `q`, the most-used values come. Composer, arranger, publisher, and genre come from the pieces of the own account and the reference catalog, the storage location from the group's score sets.
 - **Errors:**
@@ -2859,6 +2970,90 @@ The finished file of a job (new, #408).
 - **Role:** Member who created the job. **Module:** `noten`.
 - **Response `200`:** depending on the job's format `application/pdf`, `application/zip`, or `application/octet-stream` (`.4ss`) as an attachment, as for `download` and `forscore`. This counts as a download.
 - **Errors:** `404` (job foreign or unknown, not yet finished, or the file has disappeared from the cache: then request the download again, non-member, module off)
+
+---
+
+## Sheet music: Missing parts
+
+Who needs a part on paper, because it was lost or because somebody cannot print it (#1467). The music librarian sees all requests of the group and enters some as well; a member asks for themselves below `…/part-requests/mine` and reads there how far they are. Tutti sends no e-mail about it: what is ready appears in "For me" (block `my-part-requests` in [`GET …/mine/blocks`](#get-apiv1gslugmineblocks)). Tutti deletes requests that were handed over or rejected after a year.
+
+### GET /api/v1/g/{slug}/part-requests
+
+Lists the missing parts of the group, ordered by person or by piece.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Query:** `which` ([`PartRequestFilter`](modelle.md#partrequestfilter), default `pending`), `q` (text in the name or title, at most 200 characters), `membership_id` (only this member), `score_set_id` (only this score set), `sort` ([`PartRequestSort`](modelle.md#partrequestsort), default `person`), `page`, `per_page`.
+- **Response `200`:** [`PartRequestPage`](modelle.md#partrequestpage). `files` names the PDFs of the part in the archive; when the list is empty, the music librarian has to get the music some other way.
+- **Errors:** `403` without `noten.schreiben`, `404` (non-member, foreign group, module off), `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/part-requests
+
+Enters one or several parts somebody needs. Either all of them or none.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Body:** [`PartRequestsIn`](modelle.md#partrequestsin). The person is `membership_id` or `person_name`. When the name matches exactly one member, the request is for that member; otherwise it stays text.
+- **Response `201`:** list of [`PartRequestOut`](modelle.md#partrequestout) in the order of `items`.
+- **Errors:** `403` without `noten.schreiben`, `404` (non-member, foreign group, module off), `409` with `already_exists` when the member already waits for the same part of the same score set, or `limit_reached` for more than 200 open requests of the member, `422` without a person, without a piece, or with an unknown member, score set, or instrument. `errors` names the field (`items.0.title`).
+
+### POST /api/v1/g/{slug}/part-requests/status
+
+Sets the status of one or several requests, for example "ready for pickup". Either all of them or none. Every change is allowed, also back.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Body:** [`PartRequestStatusIn`](modelle.md#partrequeststatusin). `answer` belongs to the new status: without one the earlier answer goes. It is required when rejecting.
+- **Response `200`:** list of [`PartRequestOut`](modelle.md#partrequestout), by person and piece.
+- **Errors:** `403` without `noten.schreiben`, `404` (a request is unknown or belongs to a foreign group, non-member, module off), `409` with `already_exists` when a finished request is opened again although the member has asked for the same part anew, `422` without `answer` for `declined` or for a text that is too long.
+
+### GET /api/v1/g/{slug}/part-requests/print.pdf
+
+Merges the PDFs of the chosen requests into one file to print, by person and piece. Requests without a PDF in the archive are missing from it. This counts as a download.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Query:** `request_ids` (UUID, repeatable, 1 to 100).
+- **Response `200`:** `application/pdf`, shown in the browser (`inline`).
+- **Errors:** `403` without `noten.schreiben`, `404` (a request is unknown or belongs to a foreign group, non-member, module off), `409` with `nothing_to_download` when no request has a PDF, or `limit_reached` when the parts have more than 30 MB together, `422` without `request_ids` or with too many, `429` above the limit `slips` (`Retry-After` gives the seconds).
+
+### DELETE /api/v1/g/{slug}/part-requests/{request_id}
+
+Deletes a request in any status, for example one entered by mistake.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Response `204`:** without content.
+- **Errors:** `403` without `noten.schreiben`, `404` (request unknown or of a foreign group, non-member, module off).
+
+### GET /api/v1/g/{slug}/part-requests/mine
+
+Lists what the member asked for or what the music librarian entered for the member: first what is ready, then what is open, then what is done.
+
+- **Role:** Member. **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Query:** `page`, `per_page`.
+- **Response `200`:** [`PartRequestPage`](modelle.md#partrequestpage).
+- **Errors:** `404` (non-member, also an app admin without membership, foreign group, module off).
+
+### POST /api/v1/g/{slug}/part-requests/mine
+
+Asks for one or several parts on paper. Either all of them or none.
+
+- **Role:** Member. **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Body:** [`MyPartRequestsIn`](modelle.md#mypartrequestsin). Without `instrument_id` the instrument of the profile counts, with its tuning and part where `tuning` and `part` are missing; with several instruments first one the score set has a PDF for. For a piece that is not in the archive, `title` is enough.
+- **Response `201`:** list of [`PartRequestOut`](modelle.md#partrequestout) in the order of `items`.
+- **Errors:** `404` (non-member, also an app admin without membership, foreign group, module off), `409` with `already_exists` for a part already asked for, or `limit_reached` for more than 200 open requests, `422` without a piece or with an unknown score set or instrument. `errors` names the field.
+
+### DELETE /api/v1/g/{slug}/part-requests/mine/{request_id}
+
+Withdraws an own request while it is open.
+
+- **Role:** Member. **Module:** `noten`.
+- **Preliminary:** may still change, see [Versioning](README.md#versioning).
+- **Response `204`:** without content.
+- **Errors:** `404` (request unknown or of another member, non-member, module off), `409` with `closed` once the music librarian has dealt with it.
 
 ---
 
@@ -6145,7 +6340,7 @@ The chronicle: who held which office when, ended seats included. Sorted by start
 
 ### GET /api/v1/g/{slug}/committee/offices/hints
 
-Hints on the occupation of the offices. They block nothing. `GET …/office-settings` controls which hints appear. The code `overstaffed` (offices with more current seats than `seats_max`; `people` names the offices) is always active.
+Hints on the occupation of the offices. They block nothing. `GET …/office-settings` controls which hints appear. The code `overstaffed` (offices with more current seats than `seats_max`; `people` names the offices) is always active, and so is `no_office` (people whose seat has no office although the group keeps offices, #1453): they count neither for the attendance list nor for the quorum.
 
 - **Role:** member with `ausschuss.lesen`. The code `no_read` (people on the committee without a role that lets them read the minutes) appears only for callers with `ausschuss.vorlagen`. **Module:** `ausschuss`.
 - **Response `200`:** list of [`HintOut`](modelle.md#hintout); empty when everything is in order
@@ -6225,7 +6420,7 @@ Lists the meetings of the group: the upcoming ones first, the soonest first, the
 
 ### POST /api/v1/g/{slug}/committee/meetings
 
-Creates a meeting and enters the line-up of the day as expected attendees. Without `template_id` the default template of the group is used, if there is one. Title, place and times come from the template where they are left out, and so do its rubrics as sections. With `imported: true` (#603) it creates a taken-over meeting for old minutes: the day must not lie in the future, the line-up is not entered as expected and the default template is not applied. It is closed with `import-close`, not with `status`. `assembly` adds to the rules of the template for this meeting (kind `general_assembly`, periods, extraordinary); `published_on`, `voters_present` and `guests` (#755) record the day of the invitation and the head counts. For a general meeting `assembly` in the response shows the periods with warnings, otherwise it is `null`. The meeting copies `kind` and the periods from the template.
+Creates a meeting and enters the members of the committee on the day of the meeting as expected attendees: when the group has offices, only people at offices with `in_committee`, so no auditors, at a general meeting neither (#1448); without offices it is the whole line-up. Without `template_id` the default template of the group is used, if there is one. Title, place and times come from the template where they are left out, and so do its rubrics as sections. With `imported: true` (#603) it creates a taken-over meeting for old minutes: the day must not lie in the future, the line-up is not entered as expected and the default template is not applied. It is closed with `import-close`, not with `status`. `assembly` adds to the rules of the template for this meeting (kind `general_assembly`, periods, extraordinary); `published_on`, `voters_present` and `guests` (#755) record the day of the invitation and the head counts. For a general meeting `assembly` in the response shows the periods with warnings, otherwise it is `null`. The meeting copies `kind` and the periods from the template.
 
 - **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
 - **Body:** [`CommitteeMeetingInput`](modelle.md#committeemeetinginput)
@@ -6267,12 +6462,12 @@ Reads a meeting with its sections, items and attendance. Confidential items are 
 
 ### PATCH /api/v1/g/{slug}/committee/meetings/{meeting_id}
 
-Changes a meeting, only the fields sent. `day` moves it to another day. Sending `chair_membership_id` or `chair_name` replaces the chair (the field not sent is emptied); the same holds for `minutes_by_*` and the minute-taker. `assembly`, `published_on`, `voters_present` and `guests` (#755) work as when creating; in `assembly` only the fields sent change.
+Changes a meeting, only the fields sent. `day` moves it to another day. Sending `chair_membership_id` or `chair_name` replaces the chair (the field not sent is emptied); the same holds for `minutes_by_*` and the minute-taker. `assembly`, `published_on`, `voters_present` and `guests` (#755) work as when creating; in `assembly` only the fields sent change. `rules` (#1449) changes the rules of procedure (quorum, majority, deciding vote, chair, lines to sign) of a planned meeting with the same fields and checks as for the template; agenda and attendance stay. To take over the rules of the template, send the values from `GET …/committee/templates/{committee_template_id}` (`template_id` of the meeting).
 
-- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Role:** member with `ausschuss.schreiben`; for `rules` `ausschuss.vorlagen` instead. Sending both in one request needs both rights. **Module:** `ausschuss`.
 - **Body:** [`CommitteeMeetingPatch`](modelle.md#committeemeetingpatch)
 - **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout)
-- **Errors:** `403` without `ausschuss.schreiben` and for an AI assistant that changes `published_on`, `404` for an unknown or foreign meeting, `409` when the minutes are closed (`signing`, `final`), `422` for a `null` sent for `day` or `title`, for a new `day` of a meeting that is not `planned`, and for a value that breaks a rule.
+- **Errors:** `403` without `ausschuss.schreiben` (for `rules` without `ausschuss.vorlagen`) and for an AI assistant that changes `published_on`, `404` for an unknown or foreign meeting, `409` when the minutes are closed (`signing`, `final`), and with `conflict` for `rules` of a meeting that is not `planned` or when `casting_vote` is switched off although a decision of the meeting was taken by the deciding vote (possible when it was cancelled and set again), `422` for a `null` sent for `day` or `title`, for a new `day` of a meeting that is not `planned`, and for a value that breaks a rule, such as a share of the members (`quorum_mode` `share`) for a general meeting.
 
 ### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}
 
@@ -6478,12 +6673,12 @@ Takes chosen open items of the meeting before into this meeting. Every new item 
 
 ### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me
 
-Answers the invitation for oneself: comes, comes online or is excused. The caller must hold a seat in the line-up on the day of the meeting; their attendance entry takes the status.
+Answers the invitation for oneself: comes, comes online or is excused. The caller must be in the committee on the day of the meeting (as when the meeting is created) or already be on the list; their attendance entry takes the status.
 
 - **Role:** member with `ausschuss.lesen`; an app admin without membership in the group gets `404`. **Module:** `ausschuss`.
 - **Body:** [`CommitteeOwnAttendanceInput`](modelle.md#committeeownattendanceinput)
 - **Response `200`:** [`CommitteeAttendanceOut`](modelle.md#committeeattendanceout)
-- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting, `409` when the minutes are closed or the meeting is not `planned` or `running` (`closed`), `422` for a status other than `present`, `online` or `excused`, and when the caller holds no seat on the day.
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting, `409` when the minutes are closed or the meeting is not `planned` or `running` (`closed`), `422` for a status other than `present`, `online` or `excused`, and when the caller is not in the committee on the day and not on the list.
 
 ### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendances
 
@@ -6598,7 +6793,7 @@ Since 2026-12-27 (#1352) a person who is asked to sign reads the closed minutes 
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/agenda.pdf
 
-Prints the agenda of the meeting as a PDF (#599). The response is the file (`application/pdf`), `Content-Disposition: inline` with the file name `2027_05_12_Ausschusssitzung.pdf` (date of the meeting); the version without confidential content is named `2027_05_12_Ausschusssitzung_ohne_Vertrauliches.pdf`. The version without confidential content leaves out confidential items together with their tasks, decisions and documents; the numbering of the items stays without a gap. The language of the PDF follows the request (`Accept-Language`).
+Prints the agenda of the meeting as a PDF (#599). The response is the file (`application/pdf`), `Content-Disposition: inline` with the file name `2027_05_12_Ausschusssitzung.pdf` (date of the meeting); the version without confidential content is named `2027_05_12_Ausschusssitzung_ohne_Vertrauliches.pdf`. The version without confidential content leaves out confidential items together with their tasks, decisions and documents; the numbering of the items stays without a gap. "Invited" names the people of the attendance list, so no auditors unless somebody adds them there; without a list the members of the committee on the day of the meeting (#1452). The language of the PDF follows the request (`Accept-Language`).
 
 - **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
 - **Parameters (query):**
@@ -6764,7 +6959,7 @@ Downloads the JPEG preview of a document (`inline`), only there when `preview_pa
 
 ### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/recipients
 
-Names what a sending would send and who can get it: the people of the line-up with an email address who may read the minutes. The agenda goes to the line-up on the day of the meeting, the minutes to that of today (#1088). The response never names addresses.
+Names what a sending would send and who can get it: the people of the line-up with an email address who may read the minutes. The agenda goes to the line-up on the day of the meeting, the minutes to that of today (#1088). `in_committee` tells who of them belongs to the committee; an app should preselect only those (#1452). The response never names addresses.
 
 - **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
 - **Response `200`:** [`CommitteeRecipientsOut`](modelle.md#committeerecipientsout)
@@ -6819,7 +7014,7 @@ Deletes an appointment. Closed minutes keep it in their snapshot.
 
 ### GET /api/v1/g/{slug}/committee/birthdays
 
-Lists the birthdays by day and name (#596). A birthday is a single day without a year of birth; the age is a free entry. Birthdays have no history: there is no change log. A birthday expires one year after its day and is then deleted.
+Lists the birthdays by day and name (#596). A birthday is a single day without a year of birth; the age is a free entry. Birthdays have no history of their own; the change log of the group tells only that one was entered, changed or deleted, without a name. A birthday expires one year after its day and is then deleted.
 
 **Breaking change (#1275):** The list comes in pages, `from` and `to` are called `starts_on` and `ends_on`.
 
@@ -6874,6 +7069,145 @@ Deletes a birthday. Minutes closed before #1112 (2026-12-23) keep it in their sn
 - **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
 - **Response `204`:** no content.
 - **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign birthday.
+
+### GET /api/v1/g/{slug}/committee/letters
+
+Lists the letters of the committee (#1433), drafts first, then the newest, without their texts. Everybody with `ausschuss.lesen` sees all letters, there are no confidential ones. `project` names the project only for callers who also have `organisation.lesen`, otherwise it is `null`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `status` (text, no): `draft` or `sent`. `project_id` (UUID, no): only letters of this project, without `organisation.lesen` the list is empty then. `q` (text, no): text in subject, letter or name of a recipient.
+- **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
+- **Response `200`:** [`CommitteeLetterPage`](modelle.md#committeeletterpage)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/committee/letters
+
+Creates a draft, from a template on request (`letter_template_id`). The server fills in what is missing: subject, salutation, text and closing from the template, the place from the last letter of the group, name and office from the last letter of the caller, today as the day. With `project_id`, `{projekt}`, `{tag}` and `{ort}` are replaced on saving. Letters have no `version`: the last change wins.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeLetterInput`](modelle.md#committeeletterinput)
+- **Response `201`:** [`CommitteeLetterOut`](modelle.md#committeeletterout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` when the module is off or for a template the group does not have, `422` for a broken rule: no subject, an entry of the address book that does not exist or is listed twice, a `project_id` that does not exist in the group or is linked without `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/committee/letters/{letter_id}
+
+Reads a letter with its texts and recipients. `open_points` names the placeholders without a value; with them the letter cannot be marked as sent.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeLetterOut`](modelle.md#committeeletterout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign letter.
+
+### PATCH /api/v1/g/{slug}/committee/letters/{letter_id}
+
+Changes a draft; only the fields sent change. `recipients` replaces the whole list: an entry with `id` stays the recipient it was, missing ones are removed. `null` empties the optional fields, `subject`, `written_on` and `recipients` do not take it. `project_id` set to `null` removes the project. Without `organisation.lesen` the link stays as it is and a `project_id` that is sent is silently ignored.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeLetterPatch`](modelle.md#committeeletterpatch)
+- **Response `200`:** [`CommitteeLetterOut`](modelle.md#committeeletterout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign letter, `409` (`closed`) for one that was sent, `422` for a broken rule.
+
+### DELETE /api/v1/g/{slug}/committee/letters/{letter_id}
+
+Deletes a letter. One that was sent goes with its filed PDF and also needs `ausschuss.freigeben`.
+
+- **Role:** member with `ausschuss.schreiben` (sent letter: also `ausschuss.freigeben`). **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben` or for a sent letter without `ausschuss.freigeben`, `404` for an unknown or foreign letter.
+
+### POST /api/v1/g/{slug}/committee/letters/{letter_id}/mark-sent
+
+Marks a letter as sent: the server files the PDF, sets `sent_on` to today and closes the letter. There is no way back, but a copy can be edited. Tutti itself sends nothing.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeLetterOut`](modelle.md#committeeletterout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign letter, `409` (`closed`) when it was sent already, `409` (`quota_exceeded`) when the storage is full, `422` without a text, with a placeholder that has no value or above 150 pages.
+
+### POST /api/v1/g/{slug}/committee/letters/{letter_id}/copy
+
+Creates a new draft with the same texts and recipients, dated today. This works for drafts and for sent letters.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `201`:** [`CommitteeLetterOut`](modelle.md#committeeletterout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign letter.
+
+### GET /api/v1/g/{slug}/committee/letters/{letter_id}/events
+
+Returns the history of the letter (log kind `ausschuss.letter`), newest entries first. The same rules and models as `GET /api/v1/g/{slug}/scores/{score_set_id}/events`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Query:** `event` (text, at most 32 characters, only this event).
+- **Pages:** `page` and `per_page`, see [Conventions](README.md#conventions)
+- **Response `200`:** [`EventPageOut`](modelle.md#eventpageout). Event `correction` is a correction; the other events describe what was changed on the object (`data.changes` = `{field: [old, new]}`).
+- **Errors:** `404` for an unknown or foreign letter (also when the module is switched off), `403` without `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/letters/{letter_id}/events
+
+Adds a correction to the history of the letter (`event` = `correction`). Earlier entries stay unchanged.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Response `201`:** [`EventOut`](modelle.md#eventout)
+- **Errors:** `404` and `403` as above (`403` without `ausschuss.schreiben`), `422` for an empty note or one consisting only of whitespace ("Bitte eine Notiz angeben.") or more than 2000 characters.
+
+### GET /api/v1/g/{slug}/committee/letters/{letter_id}/pdf
+
+Prints a letter in the design of the group (logo, main colour, heading font, sender and footer), with the address in the window of a DIN envelope. Without `recipient_id` the letters to all recipients follow each other. A draft is drawn anew, a sent letter comes from the files. `Content-Disposition: inline`, `Cache-Control: private, no-store`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `recipient_id` (UUID, no): only the letter to this recipient.
+- **Response `200`:** `application/pdf`
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign letter, a recipient it does not have or a missing file, `422` for a draft above 150 pages, `429` at the rate limit `committee_pdf`.
+
+### GET /api/v1/g/{slug}/committee/letter-templates
+
+Lists the letter templates by name (#1433).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`LetterTemplateOut`](modelle.md#lettertemplateout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign.
+
+### POST /api/v1/g/{slug}/committee/letter-templates
+
+Creates a letter template, at most 100 per group.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`LetterTemplateInput`](modelle.md#lettertemplateinput)
+- **Response `201`:** [`LetterTemplateOut`](modelle.md#lettertemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, `422` for a broken rule.
+
+### PATCH /api/v1/g/{slug}/committee/letter-templates/{letter_template_id}
+
+Changes a letter template; only the fields sent change, `null` empties all but `name`. Letters written from it stay as they are.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`LetterTemplatePatch`](modelle.md#lettertemplatepatch)
+- **Response `200`:** [`LetterTemplateOut`](modelle.md#lettertemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign template, `422` for a broken rule.
+
+### DELETE /api/v1/g/{slug}/committee/letter-templates/{letter_template_id}
+
+Deletes a letter template. Letters written from it stay.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign template.
+
+### GET /api/v1/g/{slug}/committee/letter-settings
+
+Reads sender and footer printed on every letter (#1433). Both are empty while nothing was entered.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`LetterSettingsBody`](modelle.md#lettersettingsbody)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign.
+
+### PUT /api/v1/g/{slug}/committee/letter-settings
+
+Sets sender and footer as a whole, a missing field becomes empty. Sent letters keep theirs.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`LetterSettingsBody`](modelle.md#lettersettingsbody)
+- **Response `200`:** [`LetterSettingsBody`](modelle.md#lettersettingsbody)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, `422` for a footer with too many lines.
 
 ### GET /api/v1/g/{slug}/committee/tasks
 
@@ -7306,7 +7640,7 @@ Adds an entry at the end of its list. An area may point at a group of the accoun
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`RegisterValueIn`](modelle.md#registervaluein).
 - **Response `201`:** [`RegisterValueOut`](modelle.md#registervalueout).
-- **Errors:** `403` (also for a role whose group you lack `gruppe.rollen` in, and for any role sent by an AI assistant), `404` when the module is off or for a group or role of another account, `409` when the name is already in the list (ignoring case), `422` for an empty or too long name, a group on an entry that is no area, a role on one that is no function, `reverse_name` and `guardian` on an entry that is no relation kind, `meaning` on one that is no status, or `association_name` on one that is no function (or over 120 characters). `errors` names the field, also for a name that is taken (`name`).
+- **Errors:** `403` (also for a role whose group you lack `gruppe.rollen` in, and for any role sent by an AI assistant), `404` when the module is off or for a group or role of another account, `409` when the name is already in the list (ignoring case), `422` for an empty or too long name, a group on an entry that is no area, a role on one that is no function, `reverse_name` and `guardian` on an entry that is no relation kind, `meaning` or `other_club` on one that is no status, or `association_name` on one that is no function (or over 120 characters). `errors` names the field, also for a name that is taken (`name`).
 
 ### PUT /api/v1/g/{slug}/register/values/order
 
@@ -7324,7 +7658,7 @@ Renames an entry, archives it (`archived` = `true`), restores it (`false`) or ch
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`RegisterValuePatch`](modelle.md#registervaluepatch).
 - **Response `200`:** [`RegisterValueOut`](modelle.md#registervalueout).
-- **Errors:** `403` (also for a new role without `gruppe.rollen` in its group and when an AI assistant changes or removes the role), `404` for an entry, group or role of another account, `409` for a name the list already has, `422` for an empty or too long name or a link that does not fit the kind (also `reverse_name` or `guardian` on an entry that is no relation kind, `meaning` on one that is no status, or `association_name` on one that is no function).
+- **Errors:** `403` (also for a new role without `gruppe.rollen` in its group and when an AI assistant changes or removes the role), `404` for an entry, group or role of another account, `409` for a name the list already has, `422` for an empty or too long name or a link that does not fit the kind (also `reverse_name` or `guardian` on an entry that is no relation kind, `meaning` or `other_club` on one that is no status, or `association_name` on one that is no function).
 
 ### DELETE /api/v1/g/{slug}/register/values/{value_id}
 
@@ -7549,7 +7883,7 @@ What changed in the card index since the last sync (#726): new and changed peopl
 
 ### GET /api/v1/g/{slug}/register/upcoming
 
-What is coming up in the card index, the same as "Demnächst" on the start page (#727): birthdays and anniversaries of the next 14 days, honours falling due this year, proofs that end soon and, by right, mandates, open notices and erasures due. The years of an anniversary count as for the honours: only periods with `counts_for_honours`, earlier memberships included, breaks and the time after leaving left out (#1069). Birthdays appear only for people with the consent "Geburtstag in Listen". Nothing is stored.
+What is coming up in the card index, the same as "Demnächst" on the start page (#727): birthdays and anniversaries of the next 14 days, honours falling due this year, proofs that end soon and, by right, mandates, open notices and erasures due. The years of an anniversary count as for the honours: only periods with `counts_for_honours`, earlier memberships included, breaks and the time after leaving left out (#1069). Birthdays appear only for people with the consent "Birthday in lists". Nothing is stored.
 
 - **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
 - **Parts by right:** `mandates` (SEPA mandates expiring within 60 days) only with `mitglieder.beitraege`, `open_changes` (open notices "Geänderte Daten") only with `mitglieder.bearbeiten`, `erasures_due` (people whose retention period is over) only with `mitglieder.einrichten`. Without the right the part is empty or `0`, without an error. `qualifications` has at most 8 entries.
@@ -7558,17 +7892,77 @@ What is coming up in the card index, the same as "Demnächst" on the start page 
 
 ### GET /api/v1/g/{slug}/register/lists/{list_kind}
 
-Builds one of the lists of the board as a table of text (#727), as the page, the CSV and the PDF show it. The people come from the same filters as the member list. Consents and sharing levels decide what appears: birthdays and anniversaries (wedding days too) only of people with the consent "Geburtstag in Listen", the phone list only numbers that may be passed on to the club or the association (never "Nur Vorstand"). The years of membership of the anniversaries count as in [`upcoming`](#get-apiv1gslugregisterupcoming) (#1069). No list contains bank data or the memo (`memo`). Nothing is stored.
+Builds one of the lists of the board as a table of text (#727), as the page, the CSV and the PDF show it. The people come from the same filters as the member list. Consents and sharing levels decide what appears: birthdays, milestone birthdays and anniversaries (wedding days too) only of people with the consent "Birthday in lists", the phone list only numbers that may be passed on to the club or the association (never "Nur Vorstand"). The years of membership of the anniversaries count as in [`upcoming`](#get-apiv1gslugregisterupcoming) (#1069). No list contains bank data or the memo (`memo`). Nothing is stored.
 
 **Breaking change (#1275):** `status`, `area`, `function` and `instrument` end in `_id`, `first` and `last` are called `starts_on` and `ends_on`.
 
 **Breaking change (#1285):** In the response `first` and `last` are now called `starts_on` and `ends_on` too.
 
 - **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
-- **Path:** `list_kind` = `address` (address list), `phone` (phone list), `birthdays` (birthdays), `anniversaries` (anniversaries), `areas` (members per area) or `report` (association report).
-- **Query, all optional:** `q` (search words, at most 200 characters), `status_id`, `area_id`, `function_id`, `instrument_id` (each the id of an entry of the value list), `on` (reference day of the filters, default today), `starts_on` and `ends_on` (period, only for `birthdays` and `anniversaries`). Without `starts_on`/`ends_on`, `birthdays` covers today up to 90 days later and `anniversaries` the current year; the period ends two years after `starts_on` at the latest, an `ends_on` before `starts_on` is raised to `starts_on`. The list holds at most 1000 people (`report`: all), `note` names a cut.
-- **Response `200`:** [`RegisterListOut`](modelle.md#registerlistout), `starts_on` and `ends_on` name the period that applies.
-- **Errors:** `401` without a valid token, `403` without `mitglieder.lesen`, `404` for an unknown kind, when the module is off or for a non-member, `422` for an invalid date or id, or for a period of `birthdays` or `anniversaries` that does not begin in the years 1900 to 2200. `errors` names the parameter the period came from: `starts_on`, without it `on`.
+- **Path:** `list_kind` = `address` (address list), `phone` (phone list), `birthdays` (birthdays), `round_birthdays` (milestone birthdays of a calendar year, #1438: 50, 60, 70, then every fifth year), `anniversaries` (anniversaries), `areas` (members per area) or `report` (association report).
+- **Query, all optional:** `q` (search words, at most 200 characters), `status_id`, `area_id`, `function_id`, `instrument_id` (each the id of an entry of the value list), `on` (reference day of the filters, default today), `starts_on` and `ends_on` (period, only for `birthdays` and `anniversaries`), `year` (calendar year 1900 to 2200, only for `round_birthdays`, the year of `on` by default). Without `starts_on`/`ends_on`, `birthdays` covers today up to 90 days later and `anniversaries` the current year; the period ends two years after `starts_on` at the latest, an `ends_on` before `starts_on` is raised to `starts_on`. The list holds at most 1000 people (`report`: all), `note` names a cut.
+- **Response `200`:** [`RegisterListOut`](modelle.md#registerlistout), `starts_on` and `ends_on` name the period that applies, for `round_birthdays` 1 January and 31 December.
+- **Errors:** `401` without a valid token, `403` without `mitglieder.lesen`, `404` for an unknown kind, when the module is off or for a non-member, `422` for an invalid date or id, or for a period of `birthdays` or `anniversaries` that does not begin in the years 1900 to 2200, or for a `year` outside them. `errors` names the parameter the period came from: `starts_on` or `year`, without them `on`.
+
+### GET /api/v1/g/{slug}/register/own-lists
+
+Lists the lists the club put together itself (#1439), by name. They belong to the club, every group of the account with the module shows the same ones. A list only remembers columns, filters, order and paper, never people.
+
+When a value a list filters by is deleted, its name stays in the list: `missing` names it and `shows_nobody` is `true` until somebody changes the filter. Without the filter the list would show people it was never meant for. The same holds for a custom field the member may not see, and for the filter for missing mandates without `mitglieder.beitraege`. A column whose field is missing is only left out.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** list of [`OwnListOut`](modelle.md#ownlistout).
+- **Errors:** `401` without a valid token, `403` without `mitglieder.lesen`, `404` when the module is off or for a non-member.
+
+### POST /api/v1/g/{slug}/register/own-lists
+
+Creates a list. Only name and columns are needed. Bank data and the memo (`memo`) are no columns.
+
+- **Role:** member with `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Body:** [`OwnListIn`](modelle.md#ownlistin).
+- **Response `201`:** [`OwnListOut`](modelle.md#ownlistout).
+- **Errors:** `401` without a valid token, `403` without `mitglieder.bearbeiten` and for `incomplete` = `any` or `mandate` without `mitglieder.beitraege`, `404` when the module is off or for a non-member, `409` for a name already used (`already_exists`, ignoring case) or at 100 lists (`limit_reached`), `422` for input that does not fit. `errors` names the field, for a column its place (`columns.1.label`).
+
+### GET /api/v1/g/{slug}/register/own-lists/{own_list_id}
+
+Reads a list without its people.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** [`OwnListOut`](modelle.md#ownlistout).
+- **Errors:** `401` without a valid token, `403` without `mitglieder.lesen`, `404` for a list of another club, when the module is off or for a non-member.
+
+### GET /api/v1/g/{slug}/register/own-lists/{own_list_id}/table
+
+Fills a list with the people of today, as a table of text like the page, the CSV and the PDF. Contacts only appear when they may be passed on to the club or the association, date of birth and age only with the consent "Birthday in lists". Ordered by `age` or `birthday`, people without the consent come last. `age_from` and `age_to` pick from everybody, `birth_month` only from people with the consent. The list holds at most 1000 people, `note` names a cut.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** [`OwnListTableOut`](modelle.md#ownlisttableout).
+- **Errors:** `401` without a valid token, `403` without `mitglieder.lesen`, `404` for a list of another club, when the module is off or for a non-member.
+
+### PATCH /api/v1/g/{slug}/register/own-lists/{own_list_id}
+
+Changes a list. What is left out stays, also a filter whose value is gone. `null` takes a filter away, `columns` replaces all columns.
+
+- **Role:** member with `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Body:** [`OwnListPatch`](modelle.md#ownlistpatch).
+- **Response `200`:** [`OwnListOut`](modelle.md#ownlistout).
+- **Errors:** as when creating, also `404` for a list of another club.
+
+### POST /api/v1/g/{slug}/register/own-lists/{own_list_id}/copy
+
+Copies a list as `Kopie von <name>` (`Copy of <name>` in English) to change it into another one. A number follows when that name is taken. Columns whose field is gone are left out.
+
+- **Role:** member with `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Response `201`:** [`OwnListOut`](modelle.md#ownlistout) of the copy.
+- **Errors:** `401` without a valid token, `403` without `mitglieder.bearbeiten`, `404` for a list of another club, when the module is off or for a non-member, `409` at 100 lists (`limit_reached`), `422` when no column is left.
+
+### DELETE /api/v1/g/{slug}/register/own-lists/{own_list_id}
+
+Deletes a list. Its people stay.
+
+- **Role:** member with `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Response `204`** without content.
+- **Errors:** `401` without a valid token, `403` without `mitglieder.bearbeiten`, `404` for a list of another club, when the module is off or for a non-member.
 
 ### GET /api/v1/g/{slug}/register/privacy
 
@@ -7976,12 +8370,12 @@ Lists the honour catalogue of the club (#717) in its order, archived honours inc
 
 ### POST /api/v1/g/{slug}/register/honour-catalog
 
-Adds an honour at the end of the catalogue. The rule is the basis (`basis`) and the years (`years`): `active_years` counts the status periods that count for honours, `member_years` all status periods of a member, `function_years` the periods of a function (`function_value_id`, any function when left out), `supporting_years` the years as a supporting or honorary member, `total_years` active and supporting years together (with at least `min_active_years` active ones), `none` is an honour without a rule that never falls due. `max_years_after_end` sets a limit after the end of the counted time. When an honour falls due is described at [`GET …/honours/due`](#get-apiv1gslugregisterhonoursdue).
+Adds an honour at the end of the catalogue. The rule is the basis (`basis`) and the years (`years`): `active_years` counts the status periods that count for honours, `member_years` all status periods of a member, `function_years` the periods of the functions of `office_value_ids` together (#1454; `function_value_id` names a single one, any function counts when left out), `supporting_years` the years as a supporting or honorary member, `total_years` active and supporting years together (with at least `min_active_years` active ones), `conditions` asks for one of up to five conditions (`conditions`, #1441), `none` is an honour without a rule that never falls due. A condition names years of membership and, if wanted, years in office, counted in the functions of `office_value_ids`; `years` and `max_years_after_end` stay empty then. `grants_honorary` marks the honorary membership. `max_years_after_end` sets a limit after the end of the counted time. With `own_club_only` statuses that stand for the time in another club (`other_club` of the value lists, #1440) do not count. When an honour falls due is described at [`GET …/honours/due`](#get-apiv1gslugregisterhonoursdue).
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`HonourIn`](modelle.md#honourin).
 - **Response `201`:** [`HonourOut`](modelle.md#honourout).
-- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off, `409` when the name is already used in the club (ignoring case), `422` for an empty or too long name, years without a rule, a rule without years, a function or a minimum of active years with another basis, a limit without a rule or a value that is no function of the club, `409` with `limit_reached` when the catalogue is full.
+- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off, `409` when the name is already used in the club (ignoring case), `422` for an empty or too long name, years without a rule, a rule without years, a function or a minimum of active years with another basis, a limit without a rule, `own_club_only` with `none` or `function_years`, conditions with another basis than `conditions`, `office_value_ids` with another one than `function_years` and `conditions`, a `function_value_id` that does not go with `office_value_ids`, no or more than five conditions, years in office without a chosen function, a function named twice or a value that is no function of the club (`errors` names the place, for example `conditions.1.office_years`), `409` with `limit_reached` when the catalogue is full.
 
 ### POST /api/v1/g/{slug}/register/honour-catalog/defaults
 
@@ -8002,7 +8396,7 @@ Sets the order of the catalogue. The honours named come first in this order, tho
 
 ### PATCH /api/v1/g/{slug}/register/honour-catalog/{honour_id}
 
-Changes an honour of the catalogue, also archives it with `archived`. Fields left out stay. People who hold the honour keep it. With a new basis the parts that do not go with it are dropped: with `none` the years and the limit, with any other than `function_years` the function, with any other than `total_years` the minimum of active years.
+Changes an honour of the catalogue, also archives it with `archived`. Fields left out stay. People who hold the honour keep it. With a new basis the parts that do not go with it are dropped: with `none` and `conditions` the years and the limit, with any other than `conditions` the conditions, with every change the functions, with any other than `total_years` the minimum of active years. With `function_years`, `office_value_ids` or a `function_value_id` replaces the whole choice; `function_value_id: null` alone leaves a choice of several functions (#1454).
 
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Body:** [`HonourPatch`](modelle.md#honourpatch).
@@ -8016,6 +8410,23 @@ Deletes an honour nobody holds. Archive it otherwise.
 - **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
 - **Response `204`:** no content.
 - **Errors:** `403`, `404` when the module is off or for an honour of another club, `409` with the number of uses in `message` while people hold the honour.
+
+### GET /api/v1/g/{slug}/register/honour-settings
+
+Reads the rules of the club that stand above the single honour (#1440, #1442). Both are off until the club turns them on.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** [`HonourSettingsOut`](modelle.md#honoursettingsout).
+- **Errors:** `403` without `mitglieder.lesen`, `404` when the module is off or for a non-member.
+
+### PATCH /api/v1/g/{slug}/register/honour-settings
+
+Changes the rules of the club. Awarded and planned honours stay, only the ones falling due are computed anew.
+
+- **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
+- **Body:** [`HonourSettingsPatch`](modelle.md#honoursettingspatch).
+- **Response `200`:** [`HonourSettingsOut`](modelle.md#honoursettingsout), what is stored.
+- **Errors:** `403` without `mitglieder.einrichten`, `404` when the module is off or for a non-member, `422` for an unknown field or `null`.
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/honours
 
@@ -8081,11 +8492,33 @@ Removes the certificate of an honour, the honour stays.
 - **Response `204`:** no content.
 - **Errors:** `403`, `404` when the module is off, for a person of another club or an unknown one or entry, and without a stored certificate.
 
+### GET /api/v1/g/{slug}/register/honours/honorary
+
+Lists who still lacks the status "honorary member" (#1441): members who have an honour with `grants_honorary`, planned or awarded, and never had a status with the meaning `honorary` in the own club. Tutti never enters the status by itself, `POST …/honorary-status` does after the decision.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** [`HonoraryListOut`](modelle.md#honorarylistout).
+- **Errors:** `403` without `mitglieder.lesen`, `404` when the module is off or for a non-member.
+
+### POST /api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/honorary-status
+
+Makes a person an honorary member (#1441): the status begins on the day `on`, the statuses in `end_period_ids` end the day before. Without `end_period_ids` a supporting status ends and an active one runs on. The new status counts for honours when a status that runs on does, or the supporting one it replaces. When a later leaving or the death is entered, it ends the day before (`period.valid_to`). The changes are in the history of the person.
+
+- **Role:** member with `mitglieder.bearbeiten`. **Module:** `mitglieder`.
+- **Query:** `dry_run` = `true` shows the outcome and saves nothing (default `false`).
+- **Body:** [`HonoraryStatusIn`](modelle.md#honorarystatusin).
+- **Response `201`:** [`HonoraryStatusOut`](modelle.md#honorarystatusout).
+- **Errors:** `403` without `mitglieder.bearbeiten`, `404` when the module is off or for a person or honour of another club or an unknown one, `409` when the honour is no honorary membership, the club has no status for it or the person is an honorary member already (`already_done`), `422` for a day on which the person is no member or on which a period to end only begins (`on`), a status with another meaning (`value_id`) or a period that does not run on that day (`end_period_ids.0`).
+
 ### GET /api/v1/g/{slug}/register/honours/due
 
-Lists the honours falling due in a year (#717). The day of reckoning is 31 December of the year. A person reaches an honour with a rule when the days its basis counts make full calendar years (at least as many days as from 31 December of the year `X - years` to the day of reckoning, so joining on 1 January 2017 makes 10 years at the end of 2026) of at least the `years` of the honour. Active years count the status periods with `counts_for_honours`, years of membership all status periods of a member (without the meanings `left`, `deceased`, `external`, `helper`, `guest`), function years the periods of the function of the honour (any function when none is set); overlaps count once, gaps not at all. Only people who still have a status that does not mean `left` or `deceased` on that day or who left in that year are named, never people with the status "Verstorben" by that day. An honour the person holds already (awarded or planned, for any year) is not under `due`, neither is a lower step when a higher one of the same series (same issuer, basis and function) was awarded. The honours planned for the year are under `planned`.
+Lists the honours falling due in a year (#717). The day of reckoning is 31 December of the year. A person reaches an honour with a rule when the days its basis counts make full calendar years (so joining on 1 January 2017 makes 10 years at the end of 2026; every period without a gap counts its own calendar years, the days left over from several periods are added up) of at least the `years` of the honour. Active years count the status periods with `counts_for_honours`, years of membership all status periods of a member (without the meanings `left`, `deceased`, `external`, `helper`, `guest`), function years the periods of the chosen functions of the honour together (any function without a choice, #1454), `function_names` tells which ones they come from; overlaps count once, gaps not at all. Only people who still have a status that does not mean `left` or `deceased` on that day or who left in that year are named, never people with the status "Verstorben" by that day. An honour the person holds already (awarded or planned, for any year) is not under `due`, neither is a lower step when a higher one of the same series (same issuer, basis and choice of functions) was awarded. The honours planned for the year are under `planned`.
 
 Supporting years (`supporting_years`) and the whole membership (`total_years`, #1404) are for people who are a supporting or honorary member and not active on the day of reckoning (on their last day when they left in the year). Supporting years count the periods with the meaning `supporting`, whatever `counts_for_honours` says, and those with `honorary` as far as the person was not active at the same time. The whole membership adds the active years and asks for at least `min_active_years` of them. Of both only the highest step reached is listed, and per issuer only the whole membership when both are reached; an awarded step of the whole membership also covers the supporting steps up to the same number of years. With `max_years_after_end` an honour is left out when its counted time ended more than so many years before the day of reckoning. This matters for active years and function years: with the other bases the time of the people listed still runs on that day or ended in that year. Whoever wants no further honours (`no_honours` in [RegisterPersonOut](modelle.md#registerpersonout), #1410) is never listed as falling due, honours planned for them stay in the answer.
+
+Years in another club (statuses with `other_club`, #1440) count like the own ones, except for honours with `own_club_only`. Only people who are in the own club are named, and `joined` is the day they joined it. Two rules of the club ([`GET …/honour-settings`](#get-apiv1gslugregisterhonour-settings)) take more honours out of `due`: with `active_covers_supporting` an awarded honour for active years stands for the steps `supporting_years` and `total_years` of the same issuer up to the same number of years. With `honorary_ends_club_honours` nobody gets a further honour of the issuer `verein` who is an honorary member on the day of reckoning or has the status entered for later (#1442); one that is planned already stays under `planned`, with `honorary_member` = `true`.
+
+An honour with the basis `conditions` (#1441) is reached by whoever meets one of its conditions on the day of reckoning; `condition` names the first one met. Years of membership count as with `member_years`, years in office are the periods of the card index in the functions of `offices`, two offices at the same time count once. Offices of the committee module do not count. The card index does not know whether an office was in a former club: if it is in there, it counts, also with `own_club_only`. An honour with `grants_honorary` does not fall due for people who are honorary members on the day of reckoning or have the status entered for later.
 
 **Breaking change (#1275):** `years_exact` is text instead of a number.
 
@@ -8096,7 +8529,7 @@ Supporting years (`supporting_years`) and the whole membership (`total_years`, #
 
 ### GET /api/v1/g/{slug}/register/honours/due.csv
 
-Downloads the order list of a year as CSV (semicolon, UTF-8 with byte order mark): the honours falling due and the ones planned for the year, so it stays complete after people were marked as planned. The answer is the file, not JSON. Columns: member number, name, date of birth, honour, issuer, years, joined, note. The note is filled when a start is not known and the years are therefore too low. The date of birth is only filled for people who consented to "Birthday in lists" (`birthday`), otherwise the cell stays empty.
+Downloads the order list of a year as CSV (semicolon, UTF-8 with byte order mark): the honours falling due and the ones planned for the year, so it stays complete after people were marked as planned. The answer is the file, not JSON. Columns: member number, name, date of birth, honour, issuer, years, joined, note. The note is filled when a start is not known and the years are therefore too low, and names the condition met for an honour with several conditions. The date of birth is only filled for people who consented to "Birthday in lists" (`birthday`), otherwise the cell stays empty.
 
 - **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
 - **Query:** `year` as for `GET …/honours/due`.
@@ -8288,6 +8721,31 @@ Changes the creditor identifier and the account of the club for direct debits. F
 - **Body:** [`FeeSettingsPatch`](modelle.md#feesettingspatch).
 - **Response `200`:** [`FeeSettingsOut`](modelle.md#feesettingsout).
 - **Errors:** `403` without `mitglieder.einrichten` and for an AI assistant that sends `iban`, `404` when the module is off or for books the club does not have, `409` (`data_locked`) for an IBAN without `DATA_ENCRYPTION_KEY`, `422` for a creditor identifier that does not have the shape `DE98ZZZ09999999999` or a wrong IBAN.
+
+### GET /api/v1/g/{slug}/register/joining-forms
+
+Reads the declaration of joining on paper (#1429) of every legal entity: its texts with the placeholders `{verein}` (name) and `{beitrag}` (fees), whether the page with the SEPA direct debit mandate belongs to it, and in `own` which fields differ from the built-in form. First the club itself, then the others by name.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** list of [`JoiningFormOut`](modelle.md#joiningformout).
+- **Errors:** `403` without `mitglieder.lesen`, `404` with the module switched off.
+
+### PATCH /api/v1/g/{slug}/register/joining-forms/{books_id}
+
+Changes the declaration of joining of a legal entity. `books_id` is in the list, for the club itself it is the id of the account. Fields left out stay, an emptied text leaves its part out, `use_built_in` brings the built-in value back. A text like the built-in one does not count as an own one.
+
+- **Role:** member with `mitglieder.einrichten`. **Module:** `mitglieder`.
+- **Body:** [`JoiningFormPatch`](modelle.md#joiningformpatch).
+- **Response `200`:** [`JoiningFormOut`](modelle.md#joiningformout).
+- **Errors:** `403` without `mitglieder.einrichten`, `404` with the module switched off or for books the club does not have, `422` for a text that is too long or a link without `http://` or `https://`.
+
+### GET /api/v1/g/{slug}/register/joining-forms/{books_id}/form.pdf
+
+Draws the blank form to print in the print design of the group: page 1 with the details of the person and the signature, page 2 with the SEPA direct debit mandate, the creditor identifier and the fees from the fee kinds. It never holds data of a person and is not stored.
+
+- **Role:** member with `mitglieder.lesen`. **Module:** `mitglieder`.
+- **Response `200`:** the PDF (`application/pdf`), `Content-Disposition: inline`, `Cache-Control: private, no-store`.
+- **Errors:** `403` without `mitglieder.lesen`, `404` with the module switched off or for books the club does not have, `429` above the `slips` limit (30 per 60 seconds and user).
 
 ### GET /api/v1/g/{slug}/register/people/{person_id}/fees
 
@@ -9090,7 +9548,7 @@ What has changed in the books since the last sync (#706), for the app of the tre
 - **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (objects of all kinds and deletions together).
 - **Response `200`:** [`AccountingSyncOut`](modelle.md#accountingsyncout). The objects come as they are stored and name each other by id. The app works out sums, balances and states such as "reversed" itself, so they do not go stale between two syncs.
   - **Full sync** (without `since`): kind by kind in the order of the fields, each by `id`, `full` is true on all pages.
-  - **Delta** (with `since`): entries in the order of their change, each with its current state. An entry of the books also comes back when a line or a receipt is added or removed, a proposal comes with its lines, and a fiscal year also comes back when an opening balance or the budget changes.
+  - **Delta** (with `since`): entries in the order of their change, each with its current state. An entry of the books also comes back when a line or a receipt is added or removed, a proposal comes with its lines, and a fiscal year also comes back when an opening balance or the budget changes, and a receipt also when an entry, a proposal, a statement or a donation starts or stops naming it (`waiting`, #1461).
 - **Errors:** `403` without `buchhaltung.lesen`, `404` when the module is off or for who is no member of the group, `410` with error code `cursor_expired` when the cursor is unreadable, belongs to another club or to the sync of the own claims, is older than 90 days or the members of the group or your own permissions have changed, `422` for a `limit` out of range.
 
 ### GET /api/v1/g/{slug}/accounting/overview
@@ -9657,6 +10115,14 @@ Replaces the receipt while nobody has approved the claim. An open question stays
 - **Body:** `multipart/form-data` with `file` (file, required: PDF, JPEG or PNG, at most 10 MB) and `version` (number, the version the client saw).
 - **Response `200`:** [`MyExpenseOut`](modelle.md#myexpenseout).
 - **Errors:** `403` without `buchhaltung.auslagen`, `404` when the module is off, for who is no member of the group or for a claim of somebody else, `409` with error code `quota_exceeded` when the storage of the account is full, when the claim changed since `version` or is approved already, `422` for an empty or too large file or another file type, `429` for too many uploads.
+
+### GET /api/v1/g/{slug}/accounting/expense-sheet.pdf
+
+Draws the blank sheet for expenses on paper (#1429) in the print design of the group, with the name of the legal entity whose books the group keeps, room for the receipt and the details the form of the app asks for as well. Hint and footer are settings of the books. The treasurer enters the completed sheet with `POST …/accounting/expenses`.
+
+- **Role:** member with `buchhaltung.auslagen`, `buchhaltung.lesen`, `buchhaltung.buchen` or `buchhaltung.freigeben`. **Module:** `buchhaltung`.
+- **Response `200`:** the PDF (`application/pdf`), `Content-Disposition: inline`, `Cache-Control: private, no-store`.
+- **Errors:** `403` without any of the four permissions, `404` with the module switched off, `429` above the `slips` limit (30 per 60 seconds and user).
 
 ### GET /api/v1/g/{slug}/accounting/expenses
 

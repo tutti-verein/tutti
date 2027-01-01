@@ -1031,6 +1031,64 @@ Antwort von `GET /g/{slug}/roles/log`.
 | `page` | Zahl | die angefragte Seite |
 | `per_page` | Zahl | Einträge je Seite |
 
+### EventOrigin
+
+Wo eine Änderung gemacht wurde (#1458): `web` (Weboberfläche, auch über einen öffentlichen Link), `app` (diese API, also auch die Apps) oder `assistant` (KI-Assistent über den MCP-Server).
+
+### LogEntryOut
+
+Ein Eintrag im Änderungsprotokoll der Gruppe (#1458). Er hat alle Felder von [EventOut](#eventout) mit denselben Einzelheiten wie der Verlauf des Objekts, dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `module` | Text | Schlüssel des Moduls, zum Beispiel `inventar`; `gruppe` für Einstellungen, Adressbuch und Rollen |
+| `kind` | Text | Art des Objekts, zum Beispiel `inventar.item` |
+| `kind_label` | Text | Name der Art in der Sprache der Anfrage |
+| `object_id` | UUID | Id des Objekts, auch wenn es gelöscht ist |
+| `object_name` | Text? | Name des Objekts, bei einem gelöschten der letzte, den der Verlauf kennt; `null`, wenn er keinen kennt |
+| `object_exists` | Wahrheitswert | `false`, wenn das Objekt gelöscht ist oder die Gruppe es nicht mehr sieht |
+| `object_path` | Text? | Adresse der Webseite des Objekts unterhalb der Gruppe, ohne `/g/{slug}` davor; `null`, wenn der Aufrufer keine öffnen kann |
+
+### ChangeLogPage
+
+Antwort von `GET /g/{slug}/change-log`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `items` | Liste von [LogEntryOut](#logentryout) | die Einträge der Seite, neueste zuerst |
+| `total` | Zahl | Zahl aller Treffer, die der Aufrufer sehen darf |
+| `page` | Zahl | die angefragte Seite |
+| `per_page` | Zahl | Einträge je Seite |
+
+### ChangeLogFiltersOut
+
+Antwort von `GET /g/{slug}/change-log/filters`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `modules` | Liste von [LogChoiceOut](#logchoiceout) | Module mit einem Verlauf, den der Aufrufer lesen darf |
+| `kinds` | Liste von [LogKindOut](#logkindout) | Arten von Objekten |
+| `events` | Liste von [LogChoiceOut](#logchoiceout) | Ereignisse dieser Arten |
+| `people` | Liste von [LogChoiceOut](#logchoiceout) | wer einen sichtbaren Eintrag gemacht hat; `none` steht am Ende, wenn es Einträge ohne Person gibt |
+| `origins` | Liste von [LogChoiceOut](#logchoiceout) | `web`, `app`, `assistant` und `none` (ohne Angabe) |
+
+### LogChoiceOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | Wert für den Filter |
+| `label` | Text | Name in der Sprache der Anfrage |
+
+### LogKindOut
+
+Wie [LogChoiceOut](#logchoiceout), dazu das Modul.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | Wert für den Filter `kind` |
+| `label` | Text | Name in der Sprache der Anfrage |
+| `module` | Text | Schlüssel des Moduls |
+
 ### ModuleInfo
 
 | Feld | Typ | Bedeutung |
@@ -1126,7 +1184,7 @@ Ein Block der Startseite „Für mich“ mit eigenen Dingen des Mitglieds (#1365
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `key` | Text | stabile Kennung: `tasks` (Aufgaben), `shifts` (Schichten), `signatures` (Unterschriften), `expenses` (Auslagen), `receipts` (Empfang bestätigen) oder `folder` (Mappe); weitere können folgen, eine App zeigt einen unbekannten Block wie die anderen |
+| `key` | Text | stabile Kennung: `tasks` (Aufgaben), `shifts` (Schichten), `signatures` (Unterschriften), `expenses` (Auslagen), `part-requests` (fehlende Noten, die der Notenwart besorgen muss), `receipts` (Empfang bestätigen), `my-part-requests` (eigene Notenanfragen) oder `folder` (Mappe); weitere können folgen, eine App zeigt einen unbekannten Block wie die anderen |
 | `title` | Text | Überschrift in der Sprache der Anfrage |
 | `icon` | Text | Name eines Bootstrap-Icons ohne Präfix |
 | `position` | Zahl | Platz in der Reihenfolge des Mitglieds, ab 0 |
@@ -1143,7 +1201,7 @@ Eine Zeile eines Blocks der Startseite (#1365).
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `module` | Text | Schlüssel des Moduls, z. B. `organisation`; im Block `tasks` kommen die Einträge aus mehreren Modulen |
-| `id` | UUID | Id des Objekts: Aufgabe, Einteilung oder Dienst, Zeile zum Unterschreiben (wie in `/mine/tasks`), Auslage oder Entwurf, Gegenstand, Setlist |
+| `id` | UUID | Id des Objekts: Aufgabe, Einteilung oder Dienst, Zeile zum Unterschreiben (wie in `/mine/tasks`), Auslage oder Entwurf, Gegenstand, Notenanfrage, Setlist |
 | `label` | Text | Name, z. B. der Titel der Aufgabe |
 | `detail` | Text | kurzer Text darunter in der Sprache der Anfrage, kann leer sein |
 | `on` | Datum? | ein Tag dazu: Frist, Tag der Schicht oder des Auftritts, Tag der Ausgabe |
@@ -1553,6 +1611,7 @@ Ein Eintrag im Protokoll eines Notensatzes (Art `noten.score_set`) oder im Verla
 | `actor_name` | Text? | Name zur Zeit des Eintrags, bleibt bestehen; `null` in denselben Fällen wie `actor_id` außer einem gelöschten Benutzer |
 | `data` | Objekt | Einzelheiten, alle Schlüssel stehen unter der Tabelle: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht; `condition` ist ein Wert von [Condition](#condition), bei Ereignissen vor #492 der damals eingetragene Text). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen), `counted` (Inventur) mit `scope` (Bereich und Ort auf Deutsch, z. B. „Instrumente · Probenraum“ oder „Gesamtes Inventar“), `result` (auf Deutsch: „gefunden“, „fehlt“, „gefunden, nicht auf der Liste“ oder „3 von 5 Stück“), `condition` (deutscher Name) und, falls vorhanden, `note`. Einträge ab #581 haben zusätzlich die Rohwerte `area` (Schlüssel der Gegenstandsart oder `null`), `location` (Text oder `null`), `counted`, `expected` (Zahlen), `unit` (Text) und `single` (Wahrheitswert); diese Felder kommen hinzu, keines fällt weg |
 | `note` | Text? | Notiz, bei `correction` der Text |
+| `origin` | [EventOrigin](#eventorigin)? | wo die Änderung gemacht wurde; `null` bei automatischen Änderungen und Einträgen aus der Zeit vor #1458 |
 
 Die Schlüssel von `data` je Ereignis. **Schlüssel und Ereignisse können dazukommen, ein Client ignoriert, was er nicht kennt.** Ältere Einträge haben die Schlüssel ihrer Zeit, einzelne können also fehlen. Tage stehen als `JJJJ-MM-TT`, Beträge als Text. `[alt, neu]` ist immer eine Liste mit zwei Werten, `null` für nichts. Eine Notiz (`correction`, `note`, `reopened` einer Kasse) steht in `note`, `data` ist dann leer.
 
@@ -2304,6 +2363,138 @@ Was ein Auftrag baut (neu, #408).
 
 ---
 
+## Fehlende Noten
+
+### PartRequestReason
+
+Warum jemand eine Stimme auf Papier braucht.
+
+| Wert | Bedeutung |
+|---|---|
+| `lost` | verloren |
+| `no_printer` | kann nicht selbst drucken |
+| `never_received` | nie bekommen |
+| `other` | anderer Grund, steht in `note` |
+
+### PartRequestStatus
+
+| Wert | Bedeutung |
+|---|---|
+| `open` | offen, der Notenwart besorgt die Noten noch |
+| `ready` | liegt zum Abholen bereit |
+| `handed_over` | übergeben |
+| `declined` | abgelehnt, der Grund steht in `answer` |
+
+### PartRequestFilter
+
+Werte von `which` in `GET /g/{slug}/part-requests`.
+
+| Wert | Bedeutung |
+|---|---|
+| `pending` | `open` und `ready` zusammen |
+| `open` | nur offene |
+| `ready` | nur bereitliegende |
+| `handed_over` | nur übergebene |
+| `declined` | nur abgelehnte |
+| `all` | alle |
+
+### PartRequestSort
+
+Werte von `sort` in `GET /g/{slug}/part-requests`.
+
+| Wert | Bedeutung |
+|---|---|
+| `person` | nach Person, dann nach Stück |
+| `piece` | nach Stück, dann nach Person |
+
+### PartRequestOut
+
+Eine Stimme, die jemand auf Papier braucht (#1467).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Anfrage |
+| `membership_id` | UUID? | Mitgliedschaft, `null` bei jemandem ohne Konto |
+| `person_name` | Text | wer die Noten braucht |
+| `score_set_id` | UUID? | Notensatz, `null` bei einem Stück, das nicht (mehr) im Archiv steht |
+| `title` | Text | Titel des Stücks |
+| `instrument_id` | UUID? | Instrument, `null` ohne Angabe |
+| `tuning` | Text? | Stimmung |
+| `part` | Text? | Stimmbezeichnung |
+| `part_label` | Text? | Instrument mit Stimmung und Stimme, wie es auf der Seite steht |
+| `reason` | [PartRequestReason](#partrequestreason) | Grund |
+| `note` | Text? | Bemerkung für den Notenwart |
+| `status` | [PartRequestStatus](#partrequeststatus) | wie weit die Anfrage ist |
+| `answer` | Text? | Nachricht des Notenwarts zum Status, z. B. wo die Noten liegen |
+| `created_by_name` | Text? | wer sie eingetragen hat, `null`, wenn der Benutzer nicht mehr existiert |
+| `created_at` | Zeitpunkt | wann angefragt |
+| `status_at` | Zeitpunkt | seit wann der Status gilt |
+| `files` | Liste von [PartRequestFileOut](#partrequestfileout) | PDFs der Stimme im Archiv, leer ohne eine |
+
+### PartRequestFileOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Datei |
+| `label` | Text | Instrument mit Stimmung und Stimme |
+| `page_count` | Zahl | Seiten |
+| `download_path` | Text | Pfad der PDF, mit demselben Token abrufbar |
+
+### PartRequestPage
+
+Eine Seite der Anfragen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `items` | Liste von [PartRequestOut](#partrequestout) | Anfragen dieser Seite |
+| `total` | Zahl | Zahl aller Treffer über alle Seiten |
+| `page` | Zahl | die angefragte Seite |
+| `per_page` | Zahl | Einträge je Seite |
+
+### PartRequestItemIn
+
+Eine Stimme eines Stücks. Nötig ist `score_set_id` oder `title`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `score_set_id` | UUID? | nein | Notensatz der Gruppe |
+| `title` | Text? | ohne `score_set_id` | Titel eines Stücks, das nicht im Archiv steht, höchstens 300 Zeichen |
+| `instrument_id` | UUID? | nein | Instrument. Fehlt es, gilt bei einem Mitglied das aus dem Profil, samt Stimmung und Stimme, wo `tuning` und `part` fehlen |
+| `tuning` | Text? | nein | Stimmung, höchstens 20 Zeichen |
+| `part` | Text? | nein | Stimmbezeichnung, höchstens 20 Zeichen |
+
+### MyPartRequestsIn
+
+Body von `POST /g/{slug}/part-requests/mine`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `items` | Liste von [PartRequestItemIn](#partrequestitemin) | ja | 1 bis 100 Stimmen |
+| `reason` | [PartRequestReason](#partrequestreason) | ja | Grund, gilt für alle |
+| `note` | Text? | nein | Bemerkung, höchstens 500 Zeichen, gilt für alle |
+
+### PartRequestsIn
+
+Body von `POST /g/{slug}/part-requests`. Nötig ist `membership_id` oder `person_name`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `membership_id` | UUID? | nein | Mitglied, das die Noten braucht, hat Vorrang |
+| `person_name` | Text? | ohne `membership_id` | Name, höchstens 200 Zeichen; passt er auf genau ein Mitglied, ist es dieses Mitglied |
+| `items` | Liste von [PartRequestItemIn](#partrequestitemin) | ja | 1 bis 100 Stimmen |
+| `reason` | [PartRequestReason](#partrequestreason) | ja | Grund, gilt für alle |
+| `note` | Text? | nein | Bemerkung, höchstens 500 Zeichen, gilt für alle |
+
+### PartRequestStatusIn
+
+Body von `POST /g/{slug}/part-requests/status`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `ids` | Liste von UUID | ja | Anfragen, mindestens eine, höchstens 1000 |
+| `status` | [PartRequestStatus](#partrequeststatus) | ja | neuer Status |
+| `answer` | Text? | bei `declined` | Nachricht an den Musiker, höchstens 500 Zeichen; fehlt sie, verschwindet die frühere |
+
 ## Bestandsimport
 
 ### ImportResult
@@ -2638,6 +2829,61 @@ Eine Stimme beim Bestätigen.
 | `score_set_id` | UUID | der Notensatz, der die Stimmen bekommen hat (neu oder vorhanden) |
 
 ---
+
+## Adressbuch
+
+### AddressOut
+
+Ein Eintrag im Adressbuch der Gruppe, das sich Ausschuss und Buchhaltung teilen (#1435).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | Text | Verein oder Name, erste Zeile der Anschrift |
+| `contact_person` | Text? | Ansprechperson |
+| `address` | Text? | Anschrift als Zeilen |
+| `email` | Text? | E-Mail-Adresse |
+| `salutation` | Text? | Anrede als ganze Zeile, etwa `Liebe Erika,` |
+| `note` | Text? | nur für die Nutzer des Adressbuchs, nie gedruckt |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### AddressPage
+
+Antwort von `GET /g/{slug}/addresses`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `items` | Liste von [AddressOut](#addressout) | die Einträge der Seite |
+| `total` | Zahl | Zahl aller Treffer über alle Seiten |
+| `page` | Zahl | die angefragte Seite |
+| `per_page` | Zahl | Einträge je Seite |
+
+### AddressInput
+
+Body von `POST /g/{slug}/addresses`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | Verein oder Name, 1 bis 200 Zeichen |
+| `contact_person` | Text? | nein | Ansprechperson, höchstens 200 Zeichen |
+| `address` | Text? | nein | Straße, Postleitzahl und Ort als Zeilen, höchstens 6 Zeilen und 500 Zeichen |
+| `email` | Text? | nein | höchstens 254 Zeichen |
+| `salutation` | Text? | nein | Anrede als ganze Zeile, etwa `Liebe Erika,`, höchstens 200 Zeichen |
+| `note` | Text? | nein | nur für die Nutzer des Adressbuchs, nie gedruckt, höchstens 50000 Zeichen |
+
+### AddressPatch
+
+Body von `PATCH /g/{slug}/addresses/{address_id}`. Alle Felder optional, nur gesendete ändern sich; `null` leert die Felder mit `?`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | 1 bis 200 Zeichen |
+| `contact_person` | Text? | Ansprechperson, höchstens 200 Zeichen |
+| `address` | Text? | Straße, Postleitzahl und Ort als Zeilen, höchstens 6 Zeilen und 500 Zeichen |
+| `email` | Text? | höchstens 254 Zeichen |
+| `salutation` | Text? | Anrede als ganze Zeile, etwa `Liebe Erika,`, höchstens 200 Zeichen |
+| `note` | Text? | nur für die Nutzer des Adressbuchs, nie gedruckt, höchstens 50000 Zeichen |
 
 ## Kurzlinks und Etiketten
 
@@ -3377,7 +3623,7 @@ Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwo
 | `due_on` | Datum oder `null` | vereinbarte Rückgabe, `null` ohne Vereinbarung |
 | `overdue` | Wahrheitswert | `true`, wenn `due_on` vor heute liegt (Ortszeit der Instanz) |
 | `condition_out` | [Condition](#condition) oder `null` | Zustand bei der Ausgabe |
-| `confirmed_at` | Zeitpunkt oder `null` | wann das Mitglied Empfang und Leihbedingungen bestätigt hat, `null` vorher |
+| `confirmed_at` | Zeitpunkt oder `null` | wann das Mitglied Empfang und Leihbedingungen bestätigt hat, `null` vorher und solange bei einem Bestand eine von mehreren Ausgaben unbestätigt ist |
 | `confirmed_terms` | Text oder `null` | bestätigter Text der Leihbedingungen, wie damals; leer vor der Bestätigung und ohne Bedingungen |
 | `terms` | [MyItemTermsOut](#myitemtermsout) oder `null` | Leihbedingungen des Bereichs, die jetzt gelten, `null`, wenn die Gruppe keine führt |
 | `terms_digest` | Text | SHA-256 von `terms.text` (ohne Bedingungen des leeren Textes) als 64 Hex-Zeichen, kommt unverändert in `ConfirmLineInput` zurück |
@@ -6380,11 +6626,11 @@ Regeln der Ordnung einer Vorlage oder Sitzung (#754).
 
 ### CommitteeRulesInput
 
-`rules` im Body von `POST` und `PATCH …/committee/templates`. Alle Felder optional; beim Anlegen nimmt Weggelassenes den Standard, beim Ändern bleibt es. `null` ist `422`, jede Regel hat einen Wert.
+`rules` im Body von `POST` und `PATCH …/committee/templates` und von `PATCH …/committee/meetings/{meeting_id}` (#1449). Alle Felder optional; beim Anlegen nimmt Weggelassenes den Standard, beim Ändern bleibt es. `null` ist `422`, jede Regel hat einen Wert.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `quorum_mode` | [QuorumMode](#quorummode) | Standard `share`; bei einer Vorlage der Art `general_assembly` nur `any` (Standard dieser Art, ein gesendetes `share` ist `422`) |
+| `quorum_mode` | [QuorumMode](#quorummode) | Standard `share`; bei einer Vorlage oder Sitzung der Art `general_assembly` nur `any` (Standard dieser Art, ein gesendetes `share` ist `422`) |
 | `quorum_numerator` | Zahl | 1 bis 100 |
 | `quorum_denominator` | Zahl | 1 bis 100; der Anteil darf nicht über 1 und nicht unter 1/100 liegen (sonst `422`) |
 | `online_counts` | Bool | Standard `true` |
@@ -6992,7 +7238,7 @@ Ein Hinweis zur Besetzung der Ämter; er sperrt nichts.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `code` | Text | `many_offices` (Personen mit mehr als zwei Ämtern), `chair_staffing` (Vorsitzämter mit weniger als zwei Personen besetzt), `auditor_in_committee` (Amt außerhalb des Ausschusses und eines darin), `no_read` (Personen im Ausschuss ohne Rolle mit `ausschuss.lesen`; nur für Aufrufer mit `ausschuss.vorlagen`), `overstaffed` (Ämter mit mehr laufenden Plätzen als `seats_max`, immer aktiv; `people` nennt die Namen der Ämter) |
+| `code` | Text | `many_offices` (Personen mit mehr als zwei Ämtern), `chair_staffing` (Vorsitzämter mit weniger als zwei Personen besetzt), `auditor_in_committee` (Amt außerhalb des Ausschusses und eines darin), `no_read` (Personen im Ausschuss ohne Rolle mit `ausschuss.lesen`; nur für Aufrufer mit `ausschuss.vorlagen`), `overstaffed` (Ämter mit mehr laufenden Plätzen als `seats_max`, immer aktiv; `people` nennt die Namen der Ämter), `no_office` (Personen mit einem Platz ohne Amt, obwohl die Gruppe Ämter führt; sie zählen nicht zum Ausschuss, immer aktiv, #1453) |
 | `message` | Text | Meldung in der Sprache der Anfrage |
 | `people` | Liste von Text | betroffene Personen |
 
@@ -7300,7 +7546,7 @@ Body von `PATCH /g/{slug}/committee/appointments/{appointment_id}`. Alle Felder 
 
 ### CommitteeBirthdayOut
 
-Ein Geburtstag (#596). Kein `version`, kein Verlauf. Er wird ein Jahr nach seinem Tag gelöscht.
+Ein Geburtstag (#596). Kein `version`, kein eigener Verlauf. Er wird ein Jahr nach seinem Tag gelöscht.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
@@ -7379,6 +7625,176 @@ Body von `PATCH /g/{slug}/committee/birthdays/{birthday_id}`. Alle Felder option
 | `visitors` | Text? | höchstens 50000 Zeichen |
 | `done` | Bool | erledigt |
 
+### CommitteeLetterSummaryOut
+
+Ein Schreiben in der Liste, ohne seine Texte (#1433).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `subject` | Text | Betreff |
+| `status` | Text | `draft` oder `sent` |
+| `written_on` | Datum | Datum über dem Betreff |
+| `sent_on` | Datum? | Tag, an dem es als verschickt markiert wurde |
+| `project` | [CommitteeProjectOut](#committeeprojectout)? | Projekt der Organisation; `null` ohne Projekt und für Aufrufer ohne `organisation.lesen` |
+| `recipient_names` | Liste von Text | Namen der Empfänger |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### CommitteeLetterPage
+
+Antwort von `GET /g/{slug}/committee/letters`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `items` | Liste von [CommitteeLetterSummaryOut](#committeelettersummaryout) | die Einträge der Seite |
+| `total` | Zahl | Zahl aller Treffer über alle Seiten |
+| `page` | Zahl | die angefragte Seite |
+| `per_page` | Zahl | Einträge je Seite |
+
+### CommitteeLetterOut
+
+Ein Schreiben mit Texten und Empfängern (#1433). Kein `version`: Die letzte Änderung gewinnt.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `subject` | Text | Betreff |
+| `status` | Text | `draft` oder `sent` |
+| `salutation` | Text? | Anrede für Empfänger ohne eigene |
+| `body` | Text? | Markdown |
+| `place` | Text? | Ort neben dem Datum |
+| `written_on` | Datum | Datum über dem Betreff |
+| `closing` | Text? | Gruß |
+| `signer` | Text? | Name unter der Unterschrift |
+| `signer_role` | Text? | Amt unter dem Namen |
+| `sent_on` | Datum? | Tag, an dem es als verschickt markiert wurde |
+| `project` | [CommitteeProjectOut](#committeeprojectout)? | Projekt der Organisation; `null` ohne Projekt und für Aufrufer ohne `organisation.lesen` |
+| `recipients` | Liste von [LetterRecipientOut](#letterrecipientout) | jeder bekommt ein eigenes Schreiben; leer für ein Blatt ohne Anschrift |
+| `open_points` | Liste von [LetterOpenPointOut](#letteropenpointout) | Platzhalter ohne Wert, bei einem verschickten Schreiben leer |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### LetterRecipientOut
+
+Ein Empfänger eines Schreibens.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id, auch für `recipient_id` beim PDF |
+| `address_id` | UUID? | Eintrag im Adressbuch, dem er als Entwurf folgt |
+| `name` | Text | Verein oder Name, erste Zeile der Anschrift |
+| `contact_person` | Text? | Ansprechperson |
+| `address` | Text? | Anschrift als Zeilen |
+| `email` | Text? | E-Mail-Adresse |
+| `salutation` | Text? | eigene Anrede, `null` nimmt die des Schreibens |
+
+### LetterOpenPointOut
+
+Ein Platzhalter ohne Wert.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `placeholder` | Text | Name ohne Klammern, etwa `uhrzeit` |
+| `recipient` | Text? | Empfänger, bei dem der Wert fehlt, `null` für das ganze Schreiben |
+
+### CommitteeLetterInput
+
+Body von `POST /g/{slug}/committee/letters`. Was nicht gesendet wird, kommt aus der Vorlage oder dem letzten Schreiben.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `letter_template_id` | UUID? | nein | Vorlage, aus der das Schreiben entsteht |
+| `subject` | Text? | nein | Betreff, höchstens 200 Zeichen; nötig ohne eine Vorlage mit Betreff |
+| `salutation` | Text? | nein | Anrede für Empfänger ohne eigene, höchstens 200 Zeichen |
+| `body` | Text? | nein | Markdown, höchstens 50000 Zeichen; Platzhalter `{projekt}`, `{tag}`, `{ort}` (aus dem Projekt), `{uhrzeit}` (von Hand), `{verein}`, `{ansprechperson}` (je Empfänger) |
+| `place` | Text? | nein | Ort neben dem Datum, höchstens 200 Zeichen |
+| `written_on` | Datum | nein | Datum über dem Betreff, Standard heute |
+| `closing` | Text? | nein | Gruß, höchstens 200 Zeichen |
+| `signer` | Text? | nein | Name unter der Unterschrift, höchstens 200 Zeichen |
+| `signer_role` | Text? | nein | Amt unter dem Namen, höchstens 200 Zeichen |
+| `project_id` | UUID? | nein | Projekt der Organisation; braucht `organisation.lesen`, sonst `422` |
+| `recipients` | Liste von [LetterRecipientInput](#letterrecipientinput) | nein | ganze Liste in ihrer Reihenfolge, höchstens 100 |
+
+### CommitteeLetterPatch
+
+Body von `PATCH /g/{slug}/committee/letters/{letter_id}`. Alle Felder optional, nur gesendete ändern sich; `null` leert die Felder mit `?`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `subject` | Text | 1 bis 200 Zeichen |
+| `salutation` | Text? | Anrede für Empfänger ohne eigene, höchstens 200 Zeichen |
+| `body` | Text? | Markdown, höchstens 50000 Zeichen; Platzhalter `{projekt}`, `{tag}`, `{ort}` (aus dem Projekt), `{uhrzeit}` (von Hand), `{verein}`, `{ansprechperson}` (je Empfänger) |
+| `place` | Text? | Ort neben dem Datum, höchstens 200 Zeichen |
+| `written_on` | Datum | Datum über dem Betreff |
+| `closing` | Text? | Gruß, höchstens 200 Zeichen |
+| `signer` | Text? | Name unter der Unterschrift, höchstens 200 Zeichen |
+| `signer_role` | Text? | Amt unter dem Namen, höchstens 200 Zeichen |
+| `project_id` | UUID? | `null` entfernt das Projekt; ein Projekt setzen braucht `organisation.lesen` |
+| `recipients` | Liste von [LetterRecipientInput](#letterrecipientinput) | ersetzt die ganze Liste, höchstens 100 |
+
+### LetterRecipientInput
+
+Ein Empfänger in der Liste eines Schreibens.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `id` | UUID? | nein | Id eines Empfängers, den das Schreiben schon hat |
+| `address_id` | UUID? | nein | Eintrag im Adressbuch; seine Angaben gelten, die Felder darunter werden ignoriert. `null` für eigene Angaben |
+| `name` | Text? | nein | Verein oder Name, höchstens 200 Zeichen; nötig ohne `address_id` |
+| `contact_person` | Text? | nein | Ansprechperson, höchstens 200 Zeichen |
+| `address` | Text? | nein | Straße, Postleitzahl und Ort als Zeilen, höchstens 6 Zeilen und 500 Zeichen |
+| `email` | Text? | nein | höchstens 254 Zeichen |
+| `salutation` | Text? | nein | Anrede als ganze Zeile, etwa `Liebe Erika,`, höchstens 200 Zeichen |
+
+### LetterTemplateOut
+
+Eine Briefvorlage (#1433).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | Text | Name |
+| `subject` | Text? | Betreff mit Platzhaltern |
+| `salutation` | Text? | Anrede für Empfänger ohne eigene |
+| `body` | Text? | Markdown mit Platzhaltern |
+| `closing` | Text? | Gruß |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### LetterTemplateInput
+
+Body von `POST /g/{slug}/committee/letter-templates`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `subject` | Text? | nein | Betreff mit Platzhaltern, höchstens 200 Zeichen |
+| `salutation` | Text? | nein | Anrede für Empfänger ohne eigene, höchstens 200 Zeichen |
+| `body` | Text? | nein | Markdown, höchstens 50000 Zeichen; Platzhalter `{projekt}`, `{tag}`, `{ort}` (aus dem Projekt), `{uhrzeit}` (von Hand), `{verein}`, `{ansprechperson}` (je Empfänger) |
+| `closing` | Text? | nein | Gruß, höchstens 200 Zeichen |
+
+### LetterTemplatePatch
+
+Body von `PATCH /g/{slug}/committee/letter-templates/{letter_template_id}`. Alle Felder optional, nur gesendete ändern sich; `null` leert die Felder mit `?`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | 1 bis 200 Zeichen |
+| `subject` | Text? | Betreff mit Platzhaltern, höchstens 200 Zeichen |
+| `salutation` | Text? | Anrede für Empfänger ohne eigene, höchstens 200 Zeichen |
+| `body` | Text? | Markdown, höchstens 50000 Zeichen; Platzhalter `{projekt}`, `{tag}`, `{ort}` (aus dem Projekt), `{uhrzeit}` (von Hand), `{verein}`, `{ansprechperson}` (je Empfänger) |
+| `closing` | Text? | Gruß, höchstens 200 Zeichen |
+
+### LetterSettingsBody
+
+Absender und Fußzeile der Schreiben (#1433), Body und Antwort von `…/committee/letter-settings`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `sender` | Text | nein | kleine Zeile über der Anschrift, höchstens 200 Zeichen, Standard leer |
+| `footer` | Text | nein | Zeilen am Fuß jeder Seite, eine Leerzeile beginnt die nächste von höchstens drei Spalten; höchstens 1000 Zeichen, Standard leer |
+
 ### CommitteeAttendanceOut
 
 Wie eine Person bei einer Sitzung erwartet wird oder teilnahm.
@@ -7437,7 +7853,7 @@ Eine Sitzung mit Abschnitten, Punkten und Teilnahme. Dazu alle Felder von [Commi
 | `minutes_by` | [CommitteePersonOut](#committeepersonout)? | Protokoll |
 | `sections` | Liste von [CommitteeSectionOut](#committeesectionout) | Abschnitte in Reihenfolge |
 | `attendance` | Liste von [CommitteeAttendanceOut](#committeeattendanceout) | Teilnahme, älteste zuerst |
-| `rules` | [CommitteeRulesOut](#committeerulesout) | Regeln der Ordnung, beim Anlegen aus der Vorlage kopiert (#754) |
+| `rules` | [CommitteeRulesOut](#committeerulesout) | Regeln der Ordnung, beim Anlegen aus der Vorlage kopiert (#754), änderbar, solange die Sitzung `planned` ist (#1449) |
 | `quorum` | [CommitteeQuorumOut](#committeequorumout)? | Beschlussfähigkeit, live aus Besetzung und Teilnahme; ein abgeschlossenes Protokoll zeigt den Stand beim Abschluss. `null` bei übernommenen Protokollen und vor #754 abgeschlossenen |
 | `assembly` | [MeetingAssemblyOut](#meetingassemblyout)? | Art und Regeln einer Mitgliederversammlung mit den Fristen (spätester Tag der Einladung, Ende der Antragsfrist) und Warnungen (#755); `null` bei einer Ausschusssitzung |
 
@@ -7470,7 +7886,7 @@ Body von `PATCH /g/{slug}/committee/meetings/{meeting_id}`. Alle Felder optional
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `day` | Datum | verschiebt die Sitzung, kein `null`; nur bei Status `planned` (sonst `409`) |
+| `day` | Datum | verschiebt die Sitzung, kein `null`; nur bei Status `planned` (sonst `422`) |
 | `title` | Text | 1 bis 200 Zeichen, kein `null` |
 | `start_time` | Uhrzeit? | Beginn, `null` entfernt ihn |
 | `end_time` | Uhrzeit? | Ende, `null` entfernt es |
@@ -7482,6 +7898,7 @@ Body von `PATCH /g/{slug}/committee/meetings/{meeting_id}`. Alle Felder optional
 | `published_on` | Datum? | Tag der Einladung, `null` entfernt ihn |
 | `voters_present` | Zahl? | Stimmberechtigte Anwesende, `null` entfernt die Angabe |
 | `guests` | Zahl? | Gäste, `null` entfernt die Angabe |
+| `rules` | [CommitteeRulesInput](#committeerulesinput) | Regeln der Ordnung dieser Sitzung (#1449), nur die gesendeten Felder in `rules` ändern sich, kein `null`; nur bei Status `planned` (sonst `409`) und mit `ausschuss.vorlagen` (sonst `403`) |
 
 ### CommitteeSectionInput
 
@@ -8814,6 +9231,7 @@ Eine Person, der Tagesordnung oder Protokoll geschickt werden können.
 |---|---|---|
 | `membership_id` | UUID | Mitgliedschaft, wird in `member_ids` von [CommitteeSendInput](#committeesendinput) gesendet |
 | `name` | Text | Name, wie die Besetzung ihn zeigt |
+| `in_committee` | Wahrheitswert | gehört an diesem Tag zum Ausschuss; `false` zum Beispiel für Kassenprüfer, die die Web-App anbietet, aber nicht vorauswählt (#1452) |
 
 ### CommitteeRecipientsOut
 
@@ -9272,6 +9690,7 @@ Ein Eintrag einer Werteliste der Kartei (#710). Antwort von `GET`, `POST`, `PATC
 | `kind` | Text | Liste: `status`, `area`, `function`, `qualification` oder `relation` |
 | `name` | Text | Name, in der Liste eindeutig (ohne Beachtung der Schreibweise) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | nur bei `status`: was er bedeutet, unabhängig vom Namen (#1066). `active` (aktiv), `supporting` (fördernd, passiv), `honorary` (Ehrenmitglied); kein Mitglied sind `external` (nur als Angehörige in der Kartei), `helper` (Aushilfe), `guest` (Gast); `left` (ausgetreten) und `deceased` (verstorben) beenden die Mitgliedschaft. `null` ist eine Mitgliedschaft ohne besondere Regel. Neues Feld |
+| `other_club` | Boolean | nur bei `status`: er steht für die Zeit in einem anderen Verein desselben Verbands. Sie zählt für Ehrungen, außer bei denen mit `own_club_only` (#1440). Neues Feld |
 | `position` | Zahl | Platz in der Liste; der erste laufende Status ist der Hauptstatus |
 | `group_id` | UUID? | Gruppe, für die ein Bereich steht, nur bei `area` |
 | `role_id` | UUID? | Rolle, die der Inhaber einer Funktion hat, solange sie läuft, nur bei `function` |
@@ -9295,6 +9714,7 @@ Body von `POST …/register/values`.
 | `reverse_name` | Text? | nur für `relation`: Name von der anderen Seite, höchstens 120 Zeichen; ausgelassen oder leer heißt: beide Seiten gleich (#716) |
 | `guardian` | Boolean | nur für `relation`, Standard `false`: Person A ist erziehungsberechtigt (#716) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | nur für `status`, Werte wie in `RegisterValueOut`; ohne Angabe bekommt ein Name, mit dem Tutti beginnt („Ausgetreten“), seine Bedeutung von selbst, `null` ist eine Mitgliedschaft ohne besondere Regel (#1066) |
+| `other_club` | Boolean | nur für `status`, Standard `false`: Zeit in einem anderen Verein (#1440) |
 
 ### RegisterValuePatch
 
@@ -9310,6 +9730,7 @@ Body von `PATCH …/register/values/{value_id}`; ausgelassene Felder bleiben, `n
 | `reverse_name` | Text? | Name von der anderen Seite, nur bei `relation`, höchstens 120 Zeichen (#716) |
 | `guardian` | Boolean | erziehungsberechtigt, nur bei `relation` (#716) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | Bedeutung, nur bei `status`; `null` für eine Mitgliedschaft ohne besondere Regel (#1066) |
+| `other_club` | Boolean | Zeit in einem anderen Verein, nur bei `status` (#1440) |
 
 ### Incomplete
 
@@ -10306,11 +10727,15 @@ Eine Ehrung des Katalogs (#717). Antwort der Routen unter `…/register/honour-c
 | `name` | Text | Name, im Verein eindeutig (ohne Beachtung der Schreibweise) |
 | `issuer` | [HonourIssuer](#honourissuer) | wer sie verleiht |
 | `basis` | [HonourBasis](#honourbasis) | was die Jahre zählen |
-| `years` | Zahl? | volle Jahre, die erreicht sein müssen, `null` ohne Regel |
-| `function_value_id` | UUID? | Funktion einer Regel `function_years`, `null` für jede Funktion |
+| `years` | Zahl? | volle Jahre, die erreicht sein müssen, `null` ohne Regel und bei `conditions` |
+| `function_value_id` | UUID? | die Funktion einer Regel `function_years`, die genau eine zählt, `null` für jede Funktion und bei mehreren (dann stehen sie in `offices`, #1454) |
 | `function_name` | Text? | Name dieser Funktion, `null` ohne |
 | `min_active_years` | Zahl | aktive Jahre, die eine Regel `total_years` mindestens verlangt, 0 ohne Mindestzahl |
 | `max_years_after_end` | Zahl? | Frist: so viele Jahre darf das Ende der gezählten Zeit am Stichtag höchstens zurückliegen, `null` ohne Frist |
+| `own_club_only` | Boolean | nur die Zeit im eigenen Verein zählt, die Status mit `other_club` zählen weder für `years` noch für `min_active_years` (#1440). Neues Feld |
+| `conditions` | Liste von [HonourConditionOut](#honourconditionout) | die Voraussetzungen bei `conditions`, eine genügt, sonst leer (#1441). Neues Feld |
+| `offices` | Liste von [HonourOfficeOut](#honourofficeout) | die Funktionen, deren Zeit zählt, nach Name: bei `function_years` alle ausgewählten, auch eine einzelne, leer für jede Funktion (#1454), bei `conditions` die für die Amtsjahre (#1441). Neues Feld |
+| `grants_honorary` | Boolean | die Ehrung ist die Ehrenmitgliedschaft: Ehrenmitglieder werden für sie nicht vorgeschlagen (#1441). Neues Feld |
 | `position` | Zahl | Platz im Katalog, der erste ist 0 |
 | `archived` | Boolean | eine archivierte Ehrung wird nicht mehr angeboten und nicht berechnet |
 | `usage` | Zahl | Zahl der Personen, die die Ehrung haben (vorgesehen oder verliehen) |
@@ -10324,10 +10749,14 @@ Body von `POST …/register/honour-catalog`.
 | `name` | Text | Name, im Verein eindeutig |
 | `issuer` | [HonourIssuer](#honourissuer) | Standard `verein` |
 | `basis` | [HonourBasis](#honourbasis) | Standard `none` |
-| `years` | Zahl? | 1 bis 100, Pflicht mit einer Regel, ohne Regel nicht erlaubt (`422`) |
-| `function_value_id` | UUID? | nur bei `function_years`: Id einer Funktion aus `…/register/values` |
+| `years` | Zahl? | 1 bis 100, Pflicht mit einer Regel, ohne Regel und bei `conditions` nicht erlaubt (`422`) |
+| `function_value_id` | UUID? | nur bei `function_years`: Id der einzigen Funktion, die zählt, aus `…/register/values`. Mehrere stehen in `office_value_ids`; nennt der Body in beiden eine Funktion, muss es dieselbe sein (`422`) |
 | `min_active_years` | Zahl | nur bei `total_years`: 0 bis 100, Standard 0 (keine Mindestzahl) |
-| `max_years_after_end` | Zahl? | nur mit einer Regel: 1 bis 100, `null` (Standard) ohne Frist |
+| `max_years_after_end` | Zahl? | nur mit einer Regel außer `conditions`: 1 bis 100, `null` (Standard) ohne Frist |
+| `own_club_only` | Boolean | nur bei `active_years`, `member_years`, `supporting_years`, `total_years` und `conditions`: nur die Zeit im eigenen Verein zählt, Standard `false` (#1440) |
+| `conditions` | Liste von [HonourConditionIn](#honourconditionin) | nur bei `conditions` und dort Pflicht: 1 bis 5 Voraussetzungen, eine genügt (#1441) |
+| `office_value_ids` | Liste von UUID | nur bei `function_years` und `conditions`: Ids der Funktionen aus `…/register/values`. Bei `function_years` zählt ihre Zeit zusammen, leer zählt jede Funktion (#1454). Bei `conditions` zählt sie als Amtsjahre, Pflicht, sobald eine Voraussetzung Amtsjahre verlangt (#1441) |
+| `grants_honorary` | Boolean | die Ehrung ist die Ehrenmitgliedschaft, bei jeder Grundlage möglich, Standard `false` (#1441) |
 
 ### HonourPatch
 
@@ -10337,12 +10766,43 @@ Body von `PATCH …/register/honour-catalog/{honour_id}`; ausgelassene Felder bl
 |---|---|---|
 | `name` | Text | neuer Name |
 | `issuer` | [HonourIssuer](#honourissuer) | neuer Herausgeber |
-| `basis` | [HonourBasis](#honourbasis) | neue Grundlage; was nicht zu ihr gehört, entfällt: bei `none` Jahre und Frist, ohne `function_years` die Funktion, ohne `total_years` die Mindestzahl |
+| `basis` | [HonourBasis](#honourbasis) | neue Grundlage; was nicht zu ihr gehört, entfällt: bei `none` und `conditions` Jahre und Frist, ohne `conditions` die Voraussetzungen, bei jedem Wechsel die Funktionen, ohne `total_years` die Mindestzahl, bei `none` und `function_years` auch `own_club_only` |
 | `years` | Zahl? | neue Jahre |
-| `function_value_id` | UUID? | neue Funktion, `null` für jede Funktion |
+| `function_value_id` | UUID? | ersetzt die Funktionen einer Regel `function_years` durch diese eine. `null` nimmt eine einzelne weg (dann zählt jede), mehrere ausgewählte bleiben dabei stehen: Sie leert `office_value_ids: []` (#1454) |
 | `min_active_years` | Zahl | neue Mindestzahl aktiver Jahre, 0 für keine |
 | `max_years_after_end` | Zahl? | neue Frist, `null` für keine |
+| `own_club_only` | Boolean | nur die Zeit im eigenen Verein zählen oder wieder alle (#1440) |
+| `conditions` | Liste von [HonourConditionIn](#honourconditionin) | ersetzt alle Voraussetzungen (#1441) |
+| `office_value_ids` | Liste von UUID | ersetzt alle Funktionen, bei `function_years` auch die aus `function_value_id` (#1441, #1454) |
+| `grants_honorary` | Boolean | ob die Ehrung die Ehrenmitgliedschaft ist (#1441) |
 | `archived` | Boolean | archivieren oder wieder anbieten |
+
+### HonourConditionOut
+
+Eine Voraussetzung einer Ehrung (#1441). Element von `conditions` in [HonourOut](#honourout), in [HonourDueOut](#honourdueout) die erfüllte.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `member_years` | Zahl | volle Mitgliedsjahre, die sie verlangt |
+| `office_years` | Zahl | volle Amtsjahre in den Funktionen aus `offices`, die sie dazu verlangt, 0 ohne |
+
+### HonourConditionIn
+
+Eine Voraussetzung im Body von [HonourIn](#honourin) und [HonourPatch](#honourpatch) (#1441).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `member_years` | Zahl | Pflicht, 1 bis 100 |
+| `office_years` | Zahl | 0 bis 100, Standard 0 (keine Amtsjahre nötig) |
+
+### HonourOfficeOut
+
+Eine Funktion, deren Zeit bei einer Ehrung zählt (#1441, #1454). Element von `offices` in [HonourOut](#honourout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Funktion in `…/register/values` |
+| `name` | Text | Name der Funktion |
 
 ### HonourOrder
 
@@ -10424,6 +10884,9 @@ Eine Person, die im Jahr eine Ehrung erreicht (#717). Element von `due` in [Hono
 | `since` | Datum? | erster Tag, den die Grundlage zählt |
 | `joined` | Datum? | erster Tag eines Status als Mitglied (der Eintritt), `null` wenn er nicht bekannt ist |
 | `incomplete` | Wahrheitswert | ein Zeitraum der Grundlage hat keinen Beginn, die Zeit ist also länger |
+| `condition` | [HonourConditionOut](#honourconditionout)? | die erste Voraussetzung, die die Person erfüllt, `null` bei einer anderen Grundlage (#1441). Neues Feld |
+| `office_years_exact` | Dezimalzahl als Text? | Amtsjahre in den Funktionen der Ehrung mit einer Nachkommastelle, `null`, wenn sie keine zählt (#1441). Neues Feld |
+| `function_names` | Liste von Text | bei `function_years` die Funktionen, aus denen die Jahre stammen, die früheste zuerst, sonst leer (#1454). Neues Feld |
 
 ### HonourPlannedOut
 
@@ -10440,6 +10903,88 @@ Eine für das Jahr vorgesehene Ehrung (#717). Element von `planned` in [HonourDu
 | `issuer` | [HonourIssuer](#honourissuer) | wer sie verleiht |
 | `year` | Zahl | das Jahr, für das sie vorgesehen ist |
 | `occasion` | Text? | Anlass |
+| `honorary_member` | Boolean | die Person ist inzwischen Ehrenmitglied und bekommt nach der Regel des Vereins keine Vereinsehrungen mehr (`honorary_ends_club_honours` in [HonourSettingsOut](#honoursettingsout), #1442). Die vorgesehene Ehrung bleibt, bis sie jemand zurücknimmt. Neues Feld |
+
+### HonoraryListOut
+
+Wem der Status „Ehrenmitglied“ noch fehlt (#1441). Antwort von `GET …/register/honours/honorary`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `values` | Liste von [HonoraryValueOut](#honoraryvalueout) | die Status mit der Bedeutung `honorary`, der erste ist der Standard; leer, wenn der Verein keinen hat, dann lässt sich niemand eintragen |
+| `people` | Liste von [HonoraryPersonOut](#honorarypersonout) | die Personen nach Name |
+
+### HonoraryValueOut
+
+Ein Status für die Ehrenmitgliedschaft (#1441). Element von `values` in [HonoraryListOut](#honorarylistout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Werts |
+| `name` | Text | Name des Status |
+
+### HonoraryPersonOut
+
+Eine Person mit der Ehrenmitgliedschaft als Ehrung und ohne den Status (#1441). Element von `people` in [HonoraryListOut](#honorarylistout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person_id` | UUID | Id der Person |
+| `person_name` | Text | Name der Person |
+| `member_number` | Text | Mitgliedsnummer |
+| `honour_entry_id` | UUID | Id der Ehrung der Person, für `POST …/honorary-status` |
+| `honour_name` | Text | Name der Ehrung |
+| `state` | [HonourState](#honourstate) | vorgesehen oder verliehen |
+| `year` | Zahl? | Jahr einer vorgesehenen Ehrung |
+| `awarded_on` | Datum? | Tag der Verleihung, nur wenn verliehen |
+| `statuses` | Liste von [HonoraryRunningOut](#honoraryrunningout) | die Status der Person, die heute laufen |
+
+### HonoraryRunningOut
+
+Ein laufender Status einer solchen Person (#1441). Element von `statuses` in [HonoraryPersonOut](#honorarypersonout).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `period` | [PeriodItemOut](#perioditemout) | der Zeitraum |
+| `ends` | Boolean | endet ohne weitere Angabe am Tag vor der Ehrenmitgliedschaft: ein fördernder Status endet, ein aktiver läuft weiter |
+
+### HonoraryStatusIn
+
+Body von `POST …/register/people/{person_id}/honours/{honour_entry_id}/honorary-status` (#1441).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `on` | Datum? | erster Tag als Ehrenmitglied, auch in der Zukunft, Standard heute |
+| `value_id` | UUID? | der Status, einer aus `values` von [HonoraryListOut](#honorarylistout), Standard der erste |
+| `end_period_ids` | Liste von UUID? | Statuszeiträume, die am Tag davor enden, höchstens 50. Ohne Angabe enden die fördernden und ein aktiver läuft weiter, eine leere Liste beendet keinen |
+
+### HonoraryStatusOut
+
+Das Ergebnis des Eintragens (#1441).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `period` | [PeriodItemOut](#perioditemout) | der neue Status |
+| `ended` | Liste von [PeriodItemOut](#perioditemout) | die Status, die am Tag davor enden |
+| `warnings` | Liste von Text | Überschneidungen mit einem Zeitraum desselben Status, gespeichert wird trotzdem |
+
+### HonourSettingsOut
+
+Die Regeln des Vereins für alle Ehrungen (#1440, #1442). Antwort von `GET` und `PATCH …/register/honour-settings`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `active_covers_supporting` | Boolean | eine verliehene Ehrung für aktive Jahre (`active_years`) ersetzt beim selben Herausgeber die Stufen `supporting_years` und `total_years` bis zur gleichen Zahl von Jahren |
+| `honorary_ends_club_honours` | Boolean | Ehrenmitglieder bekommen keine weiteren Ehrungen des Herausgebers `verein`, sobald der Status eingetragen ist; die von `verband` und `kreis` werden weiter fällig |
+
+### HonourSettingsPatch
+
+Body von `PATCH …/register/honour-settings`; ausgelassene Felder bleiben.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `active_covers_supporting` | Boolean | siehe `HonourSettingsOut` |
+| `honorary_ends_club_honours` | Boolean | siehe `HonourSettingsOut` |
 
 ### HonourPairIn
 
@@ -10514,9 +11059,10 @@ Was die Jahre einer Ehrung zählen ([HonourOut](#honourout)).
 |---|---|
 | `active_years` | aktive Jahre: Statuszeiträume, die für Ehrungen zählen |
 | `member_years` | Mitgliedsjahre: alle Statuszeiträume eines Mitglieds |
-| `function_years` | Funktionsjahre: die Zeiträume einer Funktion oder aller Funktionen |
+| `function_years` | Funktionsjahre: die Zeiträume der ausgewählten Funktionen zusammen oder aller Funktionen |
 | `supporting_years` | fördernde Jahre: die Statuszeiträume mit der Bedeutung `supporting`, dazu die mit `honorary`, soweit die Person nicht zugleich aktiv war |
 | `total_years` | Gesamtmitgliedschaft: aktive und fördernde Jahre zusammen, mit mindestens `min_active_years` aktiven |
+| `conditions` | eine von mehreren Voraussetzungen genügt: Mitgliedsjahre, auf Wunsch zusammen mit Amtsjahren in ausgewählten Funktionen (#1441). Neuer Wert |
 | `none` | ohne Regel, die Ehrung wird nie fällig und nur von Hand eingetragen |
 
 ### HonourState
@@ -10718,6 +11264,62 @@ Body von `PATCH …/register/fee-settings`.
 | `account_holder` | Text? | Kontoinhaber, leer für den Namen des Vereins |
 | `honorary_exempt` | Boolean | Ehrenmitglieder zahlen dem Rechtsträger keinen Beitrag, egal welcher Art; es zählt der Status am Tag der Fälligkeit, schon berechnete Beiträge bleiben (#1409) |
 | `books_id` | UUID? | Bücher des Rechtsträgers, dessen Angaben sich ändern; ohne Angabe der Verein selbst (#1391) |
+
+### JoiningFormOut
+
+Die Beitrittserklärung eines Rechtsträgers (#1429). Antwort der Routen unter `…/register/joining-forms`. Die Texte enthalten ihre Platzhalter `{verein}` und `{beitrag}`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `books_id` | UUID | Bücher des Rechtsträgers, für den Verein selbst die Id des Kontos |
+| `legal_entity` | Text | Name des Rechtsträgers |
+| `main` | Boolean | es ist der Verein selbst |
+| `mandate` | Boolean | die zweite Seite mit dem SEPA-Mandat gehört dazu |
+| `intro` | Text? | über den Feldern zum Ausfüllen, `null` ohne |
+| `note` | Text? | unter der Unterschrift, `null` ohne |
+| `privacy` | Text? | was mit den Angaben geschieht, `null` ohne |
+| `link` | Text? | Adresse hinter dem QR-Code neben `privacy`, `null` ohne |
+| `fee` | Text? | auf der Seite mit dem Mandat; `{beitrag}` steht für die Beitragsarten des Rechtsträgers, `null` ohne |
+| `mandate_note` | Text? | unter dem Mandat, `null` ohne |
+| `address` | Text? | Anschrift des Rechtsträgers als Zahlungsempfänger, `null` ohne |
+| `footer` | Text? | unten auf jeder Seite, eine Leerzeile beginnt die nächste von drei Spalten, `null` ohne |
+| `as_of` | Text? | Stand des Formulars, etwa „Januar 2027“, `null` ohne |
+| `own` | Liste von Text | Namen der Felder, die von der Vorgabe abweichen |
+
+### JoiningFormPatch
+
+Body von `PATCH …/register/joining-forms/{books_id}`. Ausgelassene Felder bleiben, `null` oder ein leerer Text lässt den Abschnitt weg.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `mandate` | Boolean | die zweite Seite mit dem SEPA-Mandat gehört dazu |
+| `intro` | Text? | über den Feldern zum Ausfüllen, höchstens 1000 Zeichen |
+| `note` | Text? | unter der Unterschrift, höchstens 1000 Zeichen |
+| `privacy` | Text? | was mit den Angaben geschieht, höchstens 4000 Zeichen |
+| `link` | Text? | Adresse hinter dem QR-Code neben `privacy`, höchstens 500 Zeichen |
+| `fee` | Text? | auf der Seite mit dem Mandat; `{beitrag}` steht für die Beitragsarten des Rechtsträgers, höchstens 1000 Zeichen |
+| `mandate_note` | Text? | unter dem Mandat, höchstens 1000 Zeichen |
+| `address` | Text? | Anschrift des Rechtsträgers als Zahlungsempfänger, höchstens 300 Zeichen |
+| `footer` | Text? | unten auf jeder Seite, eine Leerzeile beginnt die nächste von drei Spalten, höchstens 1000 Zeichen |
+| `as_of` | Text? | Stand des Formulars, etwa „Januar 2027“, höchstens 40 Zeichen |
+| `use_built_in` | Liste von [FormField](#formfield) | Felder, die ihre Vorgabe zurückbekommen, auch wenn sie im selben Body stehen |
+
+### FormField
+
+Ein Feld der Beitrittserklärung, für `use_built_in`.
+
+| Wert | Bedeutung |
+|---|---|
+| `intro` | über den Feldern zum Ausfüllen |
+| `note` | unter der Unterschrift |
+| `privacy` | was mit den Angaben geschieht |
+| `link` | Adresse hinter dem QR-Code neben `privacy` |
+| `fee` | auf der Seite mit dem Mandat; `{beitrag}` steht für die Beitragsarten des Rechtsträgers |
+| `mandate_note` | unter dem Mandat |
+| `address` | Anschrift des Rechtsträgers als Zahlungsempfänger |
+| `footer` | unten auf jeder Seite, eine Leerzeile beginnt die nächste von drei Spalten |
+| `as_of` | Stand des Formulars, etwa „Januar 2027“ |
+| `mandate` | die zweite Seite mit dem SEPA-Mandat |
 
 ### PersonFeeOut
 
@@ -10925,7 +11527,7 @@ Eine Art von Daten, die ein anderes Modul über die Person gespeichert hat, in [
 |---|---|---|
 | `module` | Text | Schlüssel des Moduls, z. B. `inventar` |
 | `module_name` | Text | Name des Moduls |
-| `key` | Text | Art der Daten: `loans_open`, `loans_returned`, `loans_unlinked` (Ausleihen, bei denen nur der Name gleich ist), `helpers` (Helferkarten) oder `birthdays` (beim Ausschuss) |
+| `key` | Text | Art der Daten: `loans_open`, `loans_returned`, `loans_unlinked` (Ausleihen, bei denen nur der Name gleich ist), `part_requests` (Notenanfragen), `part_requests_unlinked` (Notenanfragen, bei denen nur der Name gleich ist), `helpers` (Helferkarten) oder `birthdays` (beim Ausschuss) |
 | `label` | Text | Anzahl und Art als Text, „2 offene Ausleihen“ |
 | `count` | Zahl | Anzahl in allen Gruppen des Vereins |
 | `effect` | Text | was damit geschieht oder was vorher zu tun ist |
@@ -11388,14 +11990,178 @@ Antwort von `GET …/register/lists/{list_kind}` (#727): eine Liste als Tabelle 
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `kind` | Text | `address`, `phone`, `birthdays`, `anniversaries`, `areas` oder `report` |
+| `kind` | Text | `address`, `phone`, `birthdays`, `round_birthdays`, `anniversaries`, `areas` oder `report` |
 | `title` | Text | Überschrift der Liste |
 | `columns` | Liste von Text | Spaltenüberschriften |
 | `rows` | Liste von Listen von Text | eine Liste von Text je Zeile, so lang wie `columns` |
 | `note` | Text? | was die Liste auslässt (etwa fehlende Einwilligungen oder Kürzung), `null` ohne |
-| `starts_on` | Datum? | erster Tag des Zeitraums, nur bei `birthdays` und `anniversaries`, sonst `null` |
+| `starts_on` | Datum? | erster Tag des Zeitraums, nur bei `birthdays`, `round_birthdays` und `anniversaries`, sonst `null` |
 | `ends_on` | Datum? | letzter Tag des Zeitraums |
 | `on` | Datum? | Stichtag der Filter |
+
+### OwnListOut
+
+Eine Liste, die der Verein selbst zusammengestellt hat (#1439), ohne Personen. Antwort der Routen unter `…/register/own-lists`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Liste |
+| `name` | Text | Name, im Verein eindeutig (ohne Beachtung der Schreibweise) |
+| `description` | Text? | Beschreibung |
+| `columns` | Liste von [OwnListColumnOut](#ownlistcolumnout) | Spalten von links nach rechts, ohne die, die das Mitglied nicht bekommt (siehe `missing`) |
+| `search_text` | Text? | Suchwörter des Filters |
+| `status_id` | UUID? | nur Personen mit diesem Status (Id aus `…/register/values`) |
+| `area_id` | UUID? | nur Personen in diesem Bereich |
+| `function_id` | UUID? | nur Personen mit dieser Funktion |
+| `instrument_id` | UUID? | nur Personen, die dieses Instrument spielen |
+| `field_id` | UUID? | eigenes Feld (Id aus `…/register/fields`), das den Wert `field_value` haben muss; `null` auch, wenn das Mitglied das Feld nicht sehen darf |
+| `field_value` | Text? | dieser Wert: Text, Zahl, `JJJJ-MM-TT`, `1`/`0` oder der Name einer Auswahl |
+| `unguarded` | Boolean | nur Minderjährige ohne Erziehungsberechtigte |
+| `incomplete` | [Incomplete](#incomplete)? | nur Personen, denen etwas fehlt |
+| `former` | Boolean | auch Ausgetretene und Verstorbene |
+| `age_from` | Zahl? | Mindestalter am Tag |
+| `age_to` | Zahl? | Höchstalter am Tag |
+| `birth_month` | Zahl? | nur Personen mit Geburtstag in diesem Monat (1 bis 12) und der Einwilligung „Geburtstag in Listen“ |
+| `sort_mode` | Text | `name`, `number`, `city`, `status`, `age` oder `birthday` (Tag im Jahr), ein vorangestelltes `-` kehrt um |
+| `group_by` | [ListGrouping](#listgrouping)? | Gruppierung, `null` ohne |
+| `landscape` | Boolean | PDF im Querformat |
+| `missing` | Liste von Text | was die Liste nennt und das Mitglied nicht bekommt, weil es gelöscht wurde oder es nicht sehen darf, je ein Satz |
+| `shows_nobody` | Boolean | unter `missing` ist ein Filter, die Liste bleibt leer, bis ihn jemand ändert |
+
+### OwnListColumnOut
+
+Eine Spalte einer solchen Liste.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | [ListColumnKind](#listcolumnkind) | was die Spalte zeigt |
+| `field_id` | UUID? | das eigene Feld, nur bei `field` |
+| `title` | Text | Überschrift in der Sprache des Mitglieds |
+
+### OwnListIn
+
+Body von `POST …/register/own-lists`. Was fehlt, ist aus.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | Pflicht, höchstens 120 Zeichen, im Verein eindeutig |
+| `columns` | Liste von [OwnListColumnIn](#ownlistcolumnin) | Pflicht, 1 bis 15 Spalten von links nach rechts |
+| `description` | Text? | höchstens 500 Zeichen |
+| `search_text` | Text? | Suchwörter, höchstens 200 Zeichen |
+| `status_id` | UUID? | nur Personen mit diesem Status (Id aus `…/register/values`) |
+| `area_id` | UUID? | nur Personen in diesem Bereich |
+| `function_id` | UUID? | nur Personen mit dieser Funktion |
+| `instrument_id` | UUID? | nur Personen, die dieses Instrument spielen |
+| `field_id` | UUID? | eigenes Feld, zusammen mit `field_value` |
+| `field_value` | Text? | dieser Wert: Text, Zahl, `JJJJ-MM-TT`, `1`/`0` oder der Name einer Auswahl |
+| `unguarded` | Boolean | nur Minderjährige ohne Erziehungsberechtigte |
+| `incomplete` | [Incomplete](#incomplete)? | nur Personen, denen etwas fehlt; `any` und `mandate` brauchen `mitglieder.beitraege` |
+| `former` | Boolean | auch Ausgetretene und Verstorbene |
+| `age_from` | Zahl? | Mindestalter, 0 bis 150 |
+| `age_to` | Zahl? | Höchstalter, 0 bis 150, nicht kleiner als `age_from` |
+| `birth_month` | Zahl? | nur Personen mit Geburtstag in diesem Monat (1 bis 12) und der Einwilligung „Geburtstag in Listen“ |
+| `sort_mode` | Text | `name`, `number`, `city`, `status`, `age` oder `birthday` (Tag im Jahr), ein vorangestelltes `-` kehrt um, Standard `name` |
+| `group_by` | [ListGrouping](#listgrouping)? | Gruppierung, `null` ohne |
+| `landscape` | Boolean | PDF im Querformat |
+
+### OwnListPatch
+
+Body von `PATCH …/register/own-lists/{own_list_id}`; ausgelassene Felder bleiben, `null` nimmt einen Filter weg.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | höchstens 120 Zeichen, im Verein eindeutig |
+| `columns` | Liste von [OwnListColumnIn](#ownlistcolumnin) | alle Spalten neu, 1 bis 15 Spalten von links nach rechts |
+| `description` | Text? | höchstens 500 Zeichen |
+| `search_text` | Text? | Suchwörter, höchstens 200 Zeichen |
+| `status_id` | UUID? | nur Personen mit diesem Status (Id aus `…/register/values`) |
+| `area_id` | UUID? | nur Personen in diesem Bereich |
+| `function_id` | UUID? | nur Personen mit dieser Funktion |
+| `instrument_id` | UUID? | nur Personen, die dieses Instrument spielen |
+| `field_id` | UUID? | eigenes Feld, zusammen mit `field_value` |
+| `field_value` | Text? | dieser Wert: Text, Zahl, `JJJJ-MM-TT`, `1`/`0` oder der Name einer Auswahl |
+| `unguarded` | Boolean | nur Minderjährige ohne Erziehungsberechtigte |
+| `incomplete` | [Incomplete](#incomplete)? | nur Personen, denen etwas fehlt; `any` und `mandate` brauchen `mitglieder.beitraege` |
+| `former` | Boolean | auch Ausgetretene und Verstorbene |
+| `age_from` | Zahl? | Mindestalter, 0 bis 150 |
+| `age_to` | Zahl? | Höchstalter, 0 bis 150, nicht kleiner als `age_from` |
+| `birth_month` | Zahl? | nur Personen mit Geburtstag in diesem Monat (1 bis 12) und der Einwilligung „Geburtstag in Listen“ |
+| `sort_mode` | Text | `name`, `number`, `city`, `status`, `age` oder `birthday` (Tag im Jahr), ein vorangestelltes `-` kehrt um |
+| `group_by` | [ListGrouping](#listgrouping)? | Gruppierung, `null` ohne |
+| `landscape` | Boolean | PDF im Querformat |
+
+### OwnListColumnIn
+
+Eine Spalte im Body.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | [ListColumnKind](#listcolumnkind) | was die Spalte zeigt; jede Art außer `blank` und `field` höchstens einmal, jedes Feld auch |
+| `field_id` | UUID? | Id aus `…/register/fields`, Pflicht bei `field` |
+| `label` | Text? | Überschrift, Pflicht bei `blank`, höchstens 120 Zeichen |
+
+### OwnListTableOut
+
+Antwort von `GET …/register/own-lists/{own_list_id}/table`: die Liste mit den Personen von heute.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text | Name der Liste |
+| `columns` | Liste von Text | Spaltenüberschriften |
+| `rows` | Liste von Listen von Text | eine Liste von Text je Zeile, so lang wie `columns`; eine leere Spalte hat leeren Text |
+| `groups` | Liste von [OwnListGroupOut](#ownlistgroupout) | die Gruppen, leer ohne Gruppierung. Wer in zwei Bereichen ist, steht in beiden |
+| `group_label` | Text? | wonach gruppiert ist, etwa „Bereich“ |
+| `note` | Text? | was die Liste auslässt, `null` ohne |
+| `missing` | Liste von Text | wie bei [OwnListOut](#ownlistout) |
+| `on` | Datum? | der Tag, heute |
+
+### OwnListGroupOut
+
+Eine Gruppe der Zeilen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text | Überschrift der Gruppe |
+| `count` | Zahl | Zahl ihrer Zeilen; die Gruppen folgen in `rows` aufeinander |
+
+### ListColumnKind
+
+Was eine Spalte zeigt.
+
+| Wert | Bedeutung |
+|---|---|
+| `number` | Mitgliedsnummer |
+| `name` | Vor- und Nachname |
+| `first_name` | Vorname |
+| `last_name` | Nachname |
+| `street` | Straße |
+| `postal_code` | PLZ |
+| `city` | Ort |
+| `birthday` | Geburtsdatum, nur mit Einwilligung |
+| `age` | Alter, nur mit Einwilligung |
+| `mobile` | Mobilnummern, nur mit Freigabe |
+| `phone` | Festnetznummern, nur mit Freigabe |
+| `email` | E-Mail-Adressen, nur mit Freigabe |
+| `status` | alle laufenden Status |
+| `areas` | laufende Bereiche |
+| `functions` | laufende Funktionen |
+| `instruments` | Instrumente |
+| `joined` | erster Tag der Mitgliedschaft im eigenen Verein, leer, wenn er unbekannt ist |
+| `member_years` | volle Mitgliedsjahre im eigenen Verein ohne Unterbrechungen, mit „mind.“, wenn ein Beginn unbekannt ist |
+| `field` | ein eigenes Feld (`field_id`) |
+| `blank` | leere Spalte zum Ausfüllen auf Papier |
+
+### ListGrouping
+
+Wonach eine Liste gruppiert.
+
+| Wert | Bedeutung |
+|---|---|
+| `area` | Bereich |
+| `status` | Status |
+| `function` | Funktion |
+| `instrument` | Instrument |
+| `city` | Ort |
 
 ## Buchhaltung
 
@@ -11421,6 +12187,8 @@ Allgemeine Einstellungen der Bücher (#693). Antwort der Routen `…/accounting/
 | `data_encryption_available` | Boolean | `false`, solange `DATA_ENCRYPTION_KEY` nicht gesetzt ist: IBANs lassen sich nicht speichern |
 | `datev_client_number` | Text? | Mandantennummer bei DATEV, 1 bis 5 Ziffern, `null` ohne |
 | `datev_consultant_number` | Text? | Beraternummer bei DATEV, 4 bis 7 Ziffern, `null` ohne |
+| `expense_sheet_footer` | Text? | Fußzeile des Vordrucks für Auslagen (#1429), eine Leerzeile beginnt die nächste von drei Spalten |
+| `expense_sheet_note` | Text? | Hinweis auf diesem Vordruck, `null` für den vorgegebenen |
 | `fiscal_year_start_month` | Zahl | Monat, in dem ein Geschäftsjahr beginnt, 1 bis 12 |
 | `nonprofit` | Boolean | ob der Verein als gemeinnützig anerkannt ist |
 | `second_approval_from` | Dezimalzahl als Text? | Betrag, ab dem eine Auslage eine zweite Freigabe braucht (#699), `null` für nie |
@@ -11437,6 +12205,8 @@ Body von `PATCH …/accounting/setup/settings`. Ausgelassene Felder bleiben unve
 | `account_number_length` | Zahl | Ziffern jeder Kontonummer, 4 bis 8; änderbar nur ohne Sachkonten (`409`) |
 | `datev_client_number` | Text? | Mandantennummer bei DATEV, 1 bis 5 Ziffern, leer ohne |
 | `datev_consultant_number` | Text? | Beraternummer bei DATEV, 4 bis 7 Ziffern, leer ohne |
+| `expense_sheet_footer` | Text? | Fußzeile des Vordrucks für Auslagen (#1429), eine Leerzeile beginnt die nächste von drei Spalten, höchstens 1000 Zeichen |
+| `expense_sheet_note` | Text? | Hinweis auf diesem Vordruck, höchstens 1000 Zeichen, leer für den vorgegebenen |
 | `fiscal_year_start_month` | Zahl | Monat, in dem ein Geschäftsjahr beginnt, 1 bis 12 |
 | `nonprofit` | Boolean | ob der Verein als gemeinnützig anerkannt ist |
 | `second_approval_from` | Dezimalzahl als Text? | Betrag, ab dem eine Auslage eine zweite Freigabe braucht (#699), `null` für nie (anders als bei den anderen Feldern ändert `null` hier etwas); ein KI-Assistent darf es nicht mitschicken |
@@ -12791,6 +13561,7 @@ Was über einen Beleg bekannt ist, wie die App es offline hält. Zu welchen Buch
 | `document_date` | Datum? | Datum auf dem Beleg |
 | `amount` | Dezimalzahl als Text? | Betrag auf dem Beleg |
 | `issuer` | Text? | Aussteller |
+| `waiting` | Wahrheitswert | Ob der Beleg noch auf eine Buchung wartet, nach derselben Regel wie `unlinked=true` in `GET …/accounting/documents`: Keine Buchung, kein Vorschlag, kein eingelesener Kontoauszug und keine Spende nennt ihn (#1461). Fehlt bei älteren Servern |
 | `created_at` | Zeitpunkt | Angelegt |
 | `updated_at` | Zeitpunkt | Zuletzt geändert |
 

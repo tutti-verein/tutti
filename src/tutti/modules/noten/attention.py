@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """What needs attention and what is coming up in the module "Noten", for its start page (#736).
 
-Three blocks from data that exists anyway: score sets that are incomplete or have no parts,
-overdue loans of score sets (only for those who may lend, because they show the recipient) and
-the next setlists with a date. Each block costs a count and a ``LIMIT 5`` query, no query per
-entry.
+Four blocks from data that exists anyway: score sets that are incomplete or have no parts,
+overdue loans of score sets (only for those who may lend, because they show the recipient), printed
+parts musicians wait for (#1467, only for the Notenwart) and the next setlists with a date. Each
+block costs a count and a ``LIMIT 5`` query, no query per entry.
 """
 
 from sqlalchemy import func, select
@@ -14,8 +14,10 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.i18n import _
 from tutti.models import Piece, ScoreSet, ScoreSetStatus, Setlist, SetlistKind, SetlistStatus
+from tutti.modules.noten.access import WRITE
 from tutti.modules.noten.catalog.service import GAPS, GAPS_FILTER
 from tutti.modules.noten.loans import LEND
+from tutti.modules.noten.part_requests.service import open_requests
 from tutti.stats.attention import LIMIT, AttentionBlock, AttentionEntry, overdue_loans
 
 
@@ -24,17 +26,45 @@ def attention_blocks(db: Session, ctx: GroupContext) -> list[AttentionBlock]:
 
     :param db: Database session.
     :param ctx: Group context of the member looking at the page.
-    :return: Overdue loans (with the right to lend), score sets with gaps and the next setlists,
-        also those without entries; the template draws only those that have some.
+    :return: Overdue loans (with the right to lend), printed parts to get (with the right to
+        write), score sets with gaps and the next setlists, also those without entries; the template
+        draws only those that have some.
     """
     blocks: list[AttentionBlock] = []
     # The block names recipients, so it needs the right itself; ``group_loans`` would show a
     # board member without it nothing anyway
     if ctx.can(LEND):
         blocks.append(overdue_loans(db, ctx, "noten", _("Überfällige Ausleihen"), "clock-history"))
+    if ctx.can(WRITE):
+        blocks.append(missing_parts(db, ctx))
     blocks.append(score_set_gaps(db, ctx))
     blocks.append(next_setlists(db, ctx))
     return blocks
+
+
+def missing_parts(db: Session, ctx: GroupContext) -> AttentionBlock:
+    """Lists the printed parts musicians wait for.
+
+    :param db: Database session.
+    :param ctx: Group context of a member with ``noten.schreiben``.
+    :return: Up to five open requests, the oldest first; the total counts all open ones.
+    """
+    found, total = open_requests(db, ctx.group, LIMIT)
+    return AttentionBlock(
+        key="noten-part-requests",
+        title=_("Fehlende Noten"),
+        icon="printer",
+        entries=[
+            AttentionEntry(
+                label=each.piece_title,
+                path="/part-requests",
+                detail=" · ".join(text for text in (each.part_label, each.name) if text),
+            )
+            for each in found
+        ],
+        total=total,
+        more_path="/part-requests",
+    )
 
 
 def score_set_gaps(db: Session, ctx: GroupContext) -> AttentionBlock:

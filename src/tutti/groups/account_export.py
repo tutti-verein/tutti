@@ -20,7 +20,8 @@ The types of setlists (#853) travel as the ordered names under ``setlist_types``
 as ``type`` (the name, ``null`` for a folder) of each setlist; ``kind`` is ``event`` or
 ``repertoire`` since then, the import still reads the old ``concert``, ``rehearsal`` and ``parade``.
 Templates for setlists and folders (#854) travel under ``setlist_templates`` with their entries; a
-piece names its score set by id and keeps its title.
+piece names its score set by id and keeps its title. Requests for printed parts (#1467) travel under
+``part_requests`` the same way, with the name of the person only.
 Members appear by display name and roles only, never with IdP data such as subject or email. The
 job runs in the background; the file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is
 removed after ``EXPORT_RETENTION_DAYS`` days.
@@ -45,6 +46,7 @@ from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from tutti.address_book.transfer import export_addresses
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
 from tutti.groups.core_tables import CORE_KEY, core_tables
@@ -71,6 +73,7 @@ from tutti.models import (
     Membership,
     ObjectEvent,
     ObjectLink,
+    PartRequest,
     ScoreFile,
     ScoreSet,
     Setlist,
@@ -539,6 +542,11 @@ def _group_data(
         .options(selectinload(SetlistTemplate.entries))
         .order_by(SetlistTemplate.created_at, SetlistTemplate.id)
     ).all()
+    part_requests = db.scalars(
+        select(PartRequest)
+        .where(PartRequest.group_id == group.id)
+        .order_by(PartRequest.created_at, PartRequest.id)
+    ).all()
     memberships = db.scalars(
         select(Membership)
         .where(Membership.group_id == group.id)
@@ -612,6 +620,23 @@ def _group_data(
             }
             for template in templates
         ],
+        "part_requests": [
+            {
+                "person": request.name,
+                "score_set": str(request.score_set_id) if request.score_set_id else None,
+                "title": request.piece_title,
+                "instrument": request.instrument.name if request.instrument else None,
+                "tuning": request.tuning,
+                "part": request.part,
+                "reason": request.reason.value,
+                "note": request.note,
+                "status": request.status.value,
+                "answer": request.answer,
+                "created_at": request.created_at.isoformat(),
+                "status_at": request.status_at.isoformat(),
+            }
+            for request in part_requests
+        ],
         "members": [
             {
                 "display_name": membership.user.display_name,
@@ -624,6 +649,7 @@ def _group_data(
         "links": _link_data(db, group),
         "loan_terms": _terms_data(db, group),
         "value_lists": _value_list_data(db, group),
+        "addresses": export_addresses(db, group),
         "modules": _module_data(db, group, archive, store, group_dir),
     }
 
@@ -751,6 +777,7 @@ def _history_data(db: Session, group: Group) -> list[dict[str, Any]]:
             "actor_name": event.actor_name,
             "data": event.data,
             "note": event.note,
+            "origin": event.origin,
         }
         for event in events
     ]

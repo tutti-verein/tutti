@@ -18,6 +18,8 @@ from tutti.models import (
     CommitteeDocument,
     CommitteeElection,
     CommitteeItem,
+    CommitteeLetter,
+    CommitteeLetterTemplate,
     CommitteeMeeting,
     CommitteeOffice,
     CommitteeRubric,
@@ -310,3 +312,35 @@ def election_in_group(
     if election is None or election.group_id != group.id or election.meeting_id != meeting.id:
         raise LookupError(election_id)
     return election
+
+
+def letter_in_group(db: Session, group: Group, letter_id: uuid.UUID) -> CommitteeLetter:
+    """Loads a letter of the group (#1433).
+
+    :param db: Database session.
+    :param group: Group of the request.
+    :param letter_id: Id of the letter.
+    :return: The letter.
+    :raises LookupError: when it does not exist in this group.
+    """
+    letter = db.get(CommitteeLetter, letter_id)
+    if letter is None or letter.group_id != group.id:
+        raise LookupError(letter_id)
+    return letter
+
+
+def letter_template_in_group(
+    db: Session, group: Group, template_id: uuid.UUID
+) -> CommitteeLetterTemplate:
+    """Loads a template of a letter of the group (#1433).
+
+    :param db: Database session.
+    :param group: Group of the request.
+    :param template_id: Id of the template.
+    :return: The template.
+    :raises LookupError: when it does not exist in this group.
+    """
+    template = db.get(CommitteeLetterTemplate, template_id)
+    if template is None or template.group_id != group.id:
+        raise LookupError(template_id)
+    return template

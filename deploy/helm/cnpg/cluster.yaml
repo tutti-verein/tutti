@@ -57,6 +57,11 @@ spec:
     initdb:
       database: tutti
       owner: tutti
+  postgresql:
+    parameters:
+      # Resetting the instance drops and builds all tables in one transaction and needs about
+      # 12,000 locks; the default of 64 before Postgres 19 leaves little room (#1393)
+      max_locks_per_transaction: "128"
   storage:
     size: 10Gi
   resources:

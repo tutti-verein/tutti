@@ -844,7 +844,8 @@ def delete_project(
 ) -> None:
     """Deletes a project with everything in it and its history, with that of tasks and requests.
 
-    The history goes as well: it names free-text helpers, who should not outlive the plan.
+    The history goes as well: it names free-text helpers, who should not outlive the plan. One event
+    stays, so the change log of the group tells who deleted which project (#1458).
     Documents (#449) are removed through the session first, so the storage quota gets their
     bytes back; their files go after the commit. Notes, checklists and contact links go with the
     database cascade, the contacts themselves stay in the group.
@@ -863,6 +864,7 @@ def delete_project(
     from tutti.modules.organisation.cash import CASH_KIND, forget_project_registers
     from tutti.modules.organisation.drink_figures import DRINKS_KIND
     from tutti.modules.organisation.helpers import REQUEST_KIND
+    from tutti.modules.organisation.recorded import FEEDBACK_KIND, PART_KIND
 
     # The group before the project, the order of every upload and of the cash registers (#698)
     db.execute(select(Group.id).where(Group.id == project.group_id).with_for_update(key_share=True))
@@ -930,10 +932,16 @@ def delete_project(
             ObjectEvent.data["project"].astext == str(project.id),
         )
     )
+    # The parts of the plan name the project in every event
+    db.flush()
     db.execute(
         delete(ObjectEvent).where(
             ObjectEvent.group_id == project.group_id,
             (
+                ObjectEvent.kind.in_((PART_KIND, FEEDBACK_KIND))
+                & (ObjectEvent.data["project"].astext == str(project.id))
+            )
+            | (
                 ObjectEvent.kind.in_((PROJECT_KIND, DRINKS_KIND))
                 & (ObjectEvent.object_id == project.id)
             )
@@ -941,6 +949,14 @@ def delete_project(
             | ((ObjectEvent.kind == CASH_KIND) & ObjectEvent.object_id.in_(register_ids))
             | ((ObjectEvent.kind == REQUEST_KIND) & ObjectEvent.object_id.in_(request_ids)),
         )
+    )
+    record_event(
+        db,
+        group_id=project.group_id,
+        kind=PROJECT_KIND,
+        object_id=project.id,
+        event="deleted",
+        data={"name": project.name},
     )
     db.delete(project)
     db.flush()

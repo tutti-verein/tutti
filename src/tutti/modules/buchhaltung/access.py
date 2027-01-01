@@ -112,6 +112,9 @@ ApiBooksImportAccess = Annotated[GroupContext, Depends(RequireApiBooksImport())]
 # Seeing the claims of the club: who reads the books, and who only gives the second approval
 CLAIM_READERS = (READ, WRITE, APPROVE)
 ClaimsAccess = Annotated[GroupContext, Depends(RequireAnyPermission(*CLAIM_READERS))]
+# Printing the blank sheet for expenses (#1429): who hands some in, and who enters those on paper
+SheetAccess = Annotated[GroupContext, Depends(RequireAnyPermission(EXPENSES, *CLAIM_READERS))]
+ApiSheetAccess = Annotated[GroupContext, Depends(RequireAnyApiPermission(EXPENSES, *CLAIM_READERS))]
 # Giving the second approval
 SecondApprovalAccess = Annotated[GroupContext, Depends(RequirePermission(APPROVE))]
 ApiSecondApprovalAccess = Annotated[GroupContext, Depends(RequireApiPermission(APPROVE))]

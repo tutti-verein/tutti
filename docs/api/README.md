@@ -161,7 +161,7 @@ Einige Codes bringen weitere Schlüssel in `detail` mit, sie stehen unten und be
 | `reserved` | 409 | Ein Projekt hat das Objekt im Zeitraum vorgemerkt |
 | `in_use` | 409 | Anderes hängt daran (letzter Typ, belegtes Konto, zugewiesene Rolle). Archivieren oder zuerst lösen |
 | `archived` | 409 | Der gewählte Eintrag ist archiviert |
-| `closed` | 409 | Abgeschlossen und nicht mehr zu ändern (gespielte Setlist, Protokoll, Geschäftsjahr, festgeschriebene Buchung, gesperrtes Konto, Beitragslauf) |
+| `closed` | 409 | Abgeschlossen und nicht mehr zu ändern (gespielte Setlist, Protokoll, Geschäftsjahr, festgeschriebene Buchung, gesperrtes Konto, Beitragslauf, bearbeitete Notenanfrage) |
 | `managed` | 409 | Verwaltet Tutti selbst: Standardrolle oder Mitgliedschaft aus der Mitgliederverwaltung |
 | `last_owner` | 409 | Gruppe oder Konto braucht mindestens einen Besitzer |
 | `running` | 409 | Ein Import, Export oder eine Inventur läuft noch. Später noch einmal |
@@ -170,7 +170,7 @@ Einige Codes bringen weitere Schlüssel in `detail` mit, sie stehen unten und be
 | `quota_exceeded` | 409 | Das Kontingent des Kontos ist voll: `metric` (z. B. `storage`), `limit`, `used`. Nur Platz schaffen oder ein größeres Kontingent hilft |
 | `open_loans` | 409 | Das Mitglied hat noch Ausleihen: `total`, `phrase`. `confirm` entfernt es trotzdem |
 | `nothing_open` | 409 | Die Person hat nichts ausgeliehen |
-| `nothing_to_download` | 409 | Die Mappe hat keine Stimme für dieses Mitglied, oder der Beitragslauf hat keine Datei für die Bank |
+| `nothing_to_download` | 409 | Die Mappe hat keine Stimme für dieses Mitglied, keine der gewählten Notenanfragen hat eine PDF, oder der Beitragslauf hat keine Datei für die Bank |
 | `terms_changed` | 409 | Die Leihbedingungen haben sich seit dem Lesen geändert |
 | `too_many_reports` | 409 | Zu viele offene Meldungen des Mitglieds oder Fotos zu diesem Gegenstand |
 | `client_id_taken` | 409 | Die `client_id` gehört zu einem anderen Eintrag |
@@ -232,11 +232,7 @@ Alles, was bestehende Clients bricht (Feld entfernen oder umbenennen, Typ änder
 
 Was nicht im Schema steht, erkennt der Test nicht: eine geänderte Bedeutung, ein anderer `code` eines Fehlers, Header wie `Retry-After` und `ETag`. Dafür gilt die Regel genauso.
 
-**Vorläufige Routen.** Neue Routen können veröffentlicht sein, bevor sie festgeschrieben werden. Sie dürfen sich bis dahin auch innerhalb von `v1` ändern, in [endpunkte.md](endpunkte.md) steht bei ihnen „Vorläufig“. Zurzeit sind das die Routen der Startseite „Für mich“ (#1370):
-
-- `GET /api/v1/g/{slug}/mine/blocks`
-- `PUT /api/v1/g/{slug}/mine/blocks/preferences`
-- `DELETE /api/v1/g/{slug}/mine/blocks/preferences`
+**Vorläufige Routen.** Neue Routen können veröffentlicht sein, bevor sie festgeschrieben werden. Sie dürfen sich bis dahin auch innerhalb von `v1` ändern, in [endpunkte.md](endpunkte.md) steht bei ihnen „Vorläufig“. Zurzeit sind es die fehlenden Noten (#1467): `GET /api/v1/g/{slug}/part-requests`, `POST /api/v1/g/{slug}/part-requests`, `POST /api/v1/g/{slug}/part-requests/status`, `GET /api/v1/g/{slug}/part-requests/print.pdf`, `DELETE /api/v1/g/{slug}/part-requests/{request_id}`, `GET /api/v1/g/{slug}/part-requests/mine`, `POST /api/v1/g/{slug}/part-requests/mine`, `DELETE /api/v1/g/{slug}/part-requests/mine/{request_id}`.
 
 ## Für die Pflege dieser Dokumentation
 

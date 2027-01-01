@@ -9,9 +9,9 @@ area) is only shown where at least ``MIN_FOR_AVERAGE`` people have a birth date,
 read from it.
 
 "Member" here is a person with a running status that is none of "Extern", "Gast", "Aushilfe",
-"Ausgetreten" or "Verstorben". A join is the first such status starting in the year, a leave is a
-status "Ausgetreten" or "Verstorben" starting in the year. The records belong to the club, so two
-groups of one club count the same people.
+"Ausgetreten" or "Verstorben" and does not stand for time in another club (#1440). A join is the
+first such status starting in the year, a leave is a status "Ausgetreten" or "Verstorben" starting
+in the year. The records belong to the club, so two groups of one club count the same people.
 """
 
 import uuid
@@ -86,6 +86,7 @@ def member_birth_dates(
             RegisterPerson.account_id == account_id,
             running_on(RegisterStatusPeriod, on),
             meaning_not_in(OUTSIDE),
+            RegisterValue.other_club.is_(False),
         )
         .distinct()
     ).all()
@@ -109,6 +110,7 @@ def counts(db: Session, group: Group) -> dict[str, int]:
             RegisterPerson.account_id == account_id,
             running_on(RegisterStatusPeriod, now),
             RegisterValue.meaning == StatusMeaning.ACTIVE,
+            RegisterValue.other_club.is_(False),
         )
     )
     first_day, last_day = date(now.year, 1, 1), date(now.year, 12, 31)
@@ -120,6 +122,8 @@ def counts(db: Session, group: Group) -> dict[str, int]:
             .where(
                 RegisterPerson.account_id == account_id,
                 meaning_not_in(OUTSIDE),
+                # The years elsewhere end before somebody joins this club (#1440)
+                RegisterValue.other_club.is_(False),
             )
             .group_by(RegisterStatusPeriod.person_id)
             .having(

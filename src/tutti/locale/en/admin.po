@@ -715,6 +715,9 @@ msgstr "No changes yet."
 msgid "Änderungsprotokoll"
 msgstr "Change history"
 
+msgid "Änderungen"
+msgstr "Changes"
+
 msgid "Rollen bündeln Berechtigungen. Die Rechte aller Rollen eines Mitglieds addieren sich."
 msgstr "Roles bundle permissions. The permissions of all roles of a member add up."
 
@@ -1207,3 +1210,65 @@ msgstr "Only people who may also edit the member records can add somebody here."
 
 msgid "Wer sich schon angemeldet hat, lässt sich unten in einem Schritt aufnehmen."
 msgstr "Anyone who has signed in already can be added below in one step."
+
+msgid "ohne Angabe einer Person"
+msgstr "no person given"
+
+msgid "andere Gruppe oder öffentlicher Link"
+msgstr "another group or a public link"
+
+msgid "Ohne Person (automatisch, andere Gruppe, öffentlicher Link)"
+msgstr "Without a person (automatic, another group, public link)"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "App"
+msgstr "App"
+
+msgid "Assistent"
+msgstr "Assistant"
+
+msgid "Änderungsprotokoll der Gruppe ansehen"
+msgstr "See the change log of the group"
+
+msgid "Was hier steht und was nicht"
+msgstr "What is listed here and what is not"
+
+msgid "Du siehst nur Änderungen an Objekten, deren Verlauf du auch sonst ansehen darfst."
+msgstr "You only see changes of objects whose history you may see anyway."
+
+msgid "Mitgliederkartei und Buchhaltung gehören dem ganzen Verein. Hier stehen die Änderungen, die in dieser Gruppe gemacht wurden, im Verlauf des Objekts alle."
+msgstr "Member records and accounting belong to the whole club. This list shows the changes made in this group, the history of the object shows all of them."
+
+msgid "Ohne Person stehen automatische Änderungen und solche durch andere Gruppen oder über einen öffentlichen Link."
+msgstr "Automatic changes and those by other groups or through a public link name no person."
+
+msgid "Die Herkunft (Web, App oder Assistent) steht nur an neueren Einträgen."
+msgstr "Only newer entries show the origin (web, app or assistant)."
+
+msgid "Eigene Protokolle:"
+msgstr "Separate logs:"
+
+msgid "Wer hat wann was geändert? Alle Module in einer Liste, das Neueste zuerst."
+msgstr "Who changed what and when? All modules in one list, newest first."
+
+msgid "Art des Objekts"
+msgstr "Kind of object"
+
+msgid "%(num)s Änderung"
+msgid_plural "%(num)s Änderungen"
+msgstr[0] "%(num)s change"
+msgstr[1] "%(num)s changes"
+
+msgid "nicht mehr vorhanden"
+msgstr "no longer exists"
+
+msgid "Keine Änderungen gefunden."
+msgstr "No changes found."
+
+msgid "Sobald in einem Modul etwas geändert wird, steht es hier."
+msgstr "As soon as something is changed in a module, it is listed here."
+
+msgid "Rollenprotokoll"
+msgstr "Role log"

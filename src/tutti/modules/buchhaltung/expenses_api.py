@@ -36,6 +36,7 @@ from tutti.modules.buchhaltung.access import (
     ApiClaimDecisionAccess,
     ApiClaimsAccess,
     ApiSecondApprovalAccess,
+    ApiSheetAccess,
     book_group_ids,
     books_scope,
     refuse_bank_data,
@@ -49,6 +50,7 @@ from tutti.modules.buchhaltung.expense_answers import (
     send_receipt,
     visible_states,
 )
+from tutti.modules.buchhaltung.expense_sheet_pdf import send_expense_sheet
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND
 from tutti.modules.buchhaltung.own_expenses_api import (
     ExpenseBaseOut,
@@ -286,6 +288,18 @@ def changed_out(
 
 
 # ---- list, enter, change -------------------------------------------------------------------
+
+
+@router.get("/expense-sheet.pdf", response_class=Response, responses=file_answer("application/pdf"))
+def get_expense_sheet(request: Request, ctx: ApiSheetAccess, db: DbSession) -> Response:
+    """Draws the blank sheet for expenses on paper, for members who do not use the app.
+
+    :param request: Current request.
+    :param ctx: Group context with ``buchhaltung.auslagen`` or a right to see the claims.
+    :param db: Database session.
+    :return: The PDF.
+    """
+    return send_expense_sheet(request, ctx, db)
 
 
 @router.get("/expenses")

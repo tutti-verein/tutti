@@ -335,6 +335,15 @@ def format_day(value: date) -> str:
     return babel_format_date(value, format="medium", locale=babel_locale())
 
 
+def weekday_day(value: date) -> str:
+    """Writes a day with its weekday, e.g. ``Samstag, 04.07.2027``.
+
+    :param value: The day.
+    :return: The text.
+    """
+    return f"{babel_format_date(value, 'EEEE', locale=babel_locale())}, {format_day(value)}"
+
+
 def format_day_month(value: date) -> str:
     """Formats a day without its year, like a birthday: ``24.12.`` or ``Dec 24``.
 

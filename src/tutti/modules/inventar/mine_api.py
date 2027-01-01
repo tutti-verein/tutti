@@ -104,7 +104,8 @@ class MyItemOut(ResponseModel):
         "needs_repair, defective); empty without one"
     )
     confirmed_at: datetime | None = Field(
-        description="When the member confirmed receipt and loan terms in the app, empty before"
+        description="When the member confirmed receipt and loan terms in the app, empty before "
+        "and while one of several handovers of a stock is not confirmed"
     )
     confirmed_terms: str | None = Field(
         description="Text of the loan terms the member confirmed, as it read then; empty before "
@@ -182,7 +183,8 @@ def my_item_out(entry: MyItem) -> MyItemOut:
         due_on=entry.loan.due_on,
         overdue=entry.overdue,
         condition_out=entry.loan.condition_out,
-        confirmed_at=entry.loan.confirmed_at,
+        # Several handovers of one stock: open until every loan is confirmed (#483, #1444)
+        confirmed_at=entry.loan.confirmed_at if entry.confirmed else None,
         confirmed_terms=entry.loan.confirmed_terms if entry.confirmed else None,
         terms=MyItemTermsOut(label=entry.terms[0], text=entry.terms[1]) if entry.terms else None,
         terms_digest=entry.terms_digest,

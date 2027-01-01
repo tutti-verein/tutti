@@ -66,6 +66,8 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/accounting/setup", tags=["accounting"])
 
 Short = Annotated[str, Field(max_length=300)]
+# Longer than the texts may be, the service names their limit
+SheetText = Annotated[str, Field(max_length=5000)]
 
 
 def setup_path(ctx: GroupContext, page: str = "") -> str:
@@ -153,6 +155,13 @@ class SettingsForm(BaseModel):
         )
 
 
+class ExpenseSheetForm(BaseModel):
+    """The form of the texts on the blank sheet for expenses (#1429)."""
+
+    expense_sheet_note: SheetText = ""
+    expense_sheet_footer: SheetText = ""
+
+
 @router.get("", response_class=HTMLResponse)
 def settings_page(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLResponse:
     """Shows the general settings, the VAT status and the usual accounts of proposals.
@@ -171,6 +180,7 @@ def _settings_page(
     db: Session,
     form: SettingsForm | None = None,
     error: AccountingError | None = None,
+    sheet: ExpenseSheetForm | None = None,
 ) -> HTMLResponse:
     """Renders the general settings.
 
@@ -179,11 +189,13 @@ def _settings_page(
     :param db: Database session.
     :param form: What was entered and refused, ``None`` shows what is stored.
     :param error: Why it was refused.
+    :param sheet: The same for the texts of the blank sheet for expenses.
     :return: The page, with the status of ``error``.
     """
     books_id = books_scope(ctx)
     rows = ledgers.ledger_accounts(db, books_id)
-    stored = SettingsForm.of(setup.settings_of(db, books_id))
+    settings = setup.settings_of(db, books_id)
+    stored = SettingsForm.of(settings)
     if form is not None and not form.account_number_length:
         # The field is closed once there are ledger accounts, so a browser leaves it out
         form.account_number_length = stored.account_number_length
@@ -193,6 +205,9 @@ def _settings_page(
         "setup.html",
         error=error,
         form=form or stored,
+        # A form with these names holds what is shown: what was entered, else what is stored
+        sheet=sheet or settings,
+        sheet_refused=sheet is not None,
         months=labels.month_names(),
         periods=setup.vat_periods(db, books_id),
         vat_status=setup.vat_status_on(db, books_id, today()),
@@ -241,6 +256,30 @@ def save_settings(
         return _settings_page(request, ctx, db, form, refused[0])
     flash(request, _("Gespeichert."))
     return redirect_to(setup_path(ctx))
+
+
+@router.post("/expense-sheet", response_model=None)
+def save_expense_sheet(
+    request: Request,
+    ctx: AccountingSetupAccess,
+    db: DbSession,
+    form: Annotated[ExpenseSheetForm, Form()],
+) -> Response:
+    """Saves the texts of the blank sheet for expenses (#1429).
+
+    :param request: Current request.
+    :param ctx: Group context with ``buchhaltung.einrichten``.
+    :param db: Database session of the request.
+    :param form: The texts.
+    :return: Redirect to the page with a toast, or the page with what was entered and why it was
+        refused.
+    """
+    with refusal_of(db) as refused:
+        setup.update_settings(db, books_scope(ctx), form.model_dump())
+    if refused:
+        return _settings_page(request, ctx, db, error=refused[0], sheet=form)
+    flash(request, _("Gespeichert."))
+    return redirect_to(f"{setup_path(ctx)}#auslagenersatz")
 
 
 @router.post("/vat-periods", response_model=None)

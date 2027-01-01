@@ -1258,6 +1258,62 @@ def test_confirming_the_list_confirms_every_loan_of_a_stock(
     assert all(entry.confirmed_at is not None for entry in loans)
 
 
+def test_api_shows_a_second_handover_as_open_until_confirmed(
+    client: TestClient,
+    idp: FakeIdp,
+    db_session: Session,
+    group: Group,
+    ctx: GroupContext,
+    ties: InventoryItem,
+) -> None:
+    """After a confirmed first loan a second one of the same stock is open again (#1444)."""
+    holder = role_member(db_session, group, "Erika", "inventar.eigene")
+    membership_id = db_session.scalars(
+        select(Membership.id).where(
+            Membership.group_id == group.id, Membership.user_id == holder.id
+        )
+    ).one()
+    headers = auth(idp, holder)
+    mine = f"{API}/inventory/mine"
+
+    def hand_over(units: int) -> dict:
+        """Issues units to the member and reads the item as the app does.
+
+        :param units: Units of the stock.
+        :return: The only item of the list.
+        """
+        issue_loan(
+            db_session,
+            ctx,
+            LOAN_KIND,
+            ties.id,
+            recipient="",
+            membership_id=membership_id,
+            quantity=units,
+        )
+        db_session.commit()
+        [item] = client.get(mine, headers=headers).json()
+        return item
+
+    def confirm(item: dict) -> dict:
+        """Confirms the item with the terms just read.
+
+        :param item: The item as listed.
+        :return: The item of the answer.
+        """
+        line = {"item_id": item["item_id"], "terms_digest": item["terms_digest"]}
+        answer = client.post(f"{mine}/confirm", headers=headers, json={"items": [line]})
+        assert answer.status_code == 200
+        [confirmed] = answer.json()
+        return confirmed
+
+    assert confirm(hand_over(3))["confirmed_at"] is not None
+
+    second = hand_over(2)
+    assert (second["quantity"], second["confirmed_at"]) == (5, None)
+    assert confirm(second)["confirmed_at"] is not None
+
+
 def test_list_filter_shows_a_partly_issued_stock_as_issued_and_available(
     client: TestClient,
     idp: FakeIdp,

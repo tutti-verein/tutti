@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The table of a list of the card index, shared by list.html and own_list.html (#1439). Receives ``table``
+   (lists.ListTable with rows). Its groups are sections of the table with a heading over all columns. #}
+<div class="nw-table">
+  <table class="table mb-0">
+    <thead>
+      <tr>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+    </thead>
+    {% for title, rows in table.sections %}
+    <tbody>
+      {% if title %}<tr class="nw-table-group"><th colspan="{{ table.columns|length }}" scope="rowgroup">{{ title }} <span class="nw-count">{{ rows|length }}</span></th></tr>{% endif %}
+      {% for row in rows %}
+      <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div>

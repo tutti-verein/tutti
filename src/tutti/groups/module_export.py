@@ -17,7 +17,8 @@ built without the rest (``table_export.restrict`` for declared tables, columns a
 ``ModuleSpec.export_restrict`` for rows). The account export never restricts. The core part
 restricts the history and the loans by the permission of each object kind, so an admin without the
 right for confidential committee items gets no history of them. Of a field with a permission of its
-own (``HistoryKind.restricted``) only the fact stays that it changed.
+own (``HistoryKind.restricted``) only the fact stays that it changed. The address book (#1435) is
+part of it for whoever may read it, through any module that uses it.
 """
 
 import json
@@ -43,11 +44,19 @@ from tutti.groups.account_export import (
     unfinished_exports,
     write_tables_of_module,
 )
-from tutti.groups.core_tables import CORE_KEY, as_json, core_tables
+from tutti.groups.core_tables import ADDRESSES_SCHEMA, CORE_KEY, as_json, core_tables
 from tutti.groups.table_export import ExportTable, ModuleTables, restrict
+from tutti.history.core_kinds import ADDRESS_KIND, CORE_KINDS
 from tutti.i18n import _
 from tutti.models import AccountExport, Group, User
-from tutti.modules import MODULES, ModuleSpec, module_enabled, module_of, module_readable
+from tutti.modules import (
+    MODULES,
+    ModuleSpec,
+    enabled_modules,
+    module_enabled,
+    module_of,
+    module_readable,
+)
 from tutti.permissions import GROUP_ADMIN
 
 
@@ -72,16 +81,17 @@ def exportable_modules() -> tuple[ModuleSpec, ...]:
 
 
 def core_export_rights() -> tuple[str, ...]:
-    """Lists the restricted permissions of the core part: those of history and loan kinds.
+    """Lists the restricted permissions of the core part: history and loan kinds, address book.
 
     Those of single fields of a history count as well.
 
     :return: Distinct permission keys, sorted.
     """
-    kinds = [kind for module in MODULES for kind in module.history_kinds]
+    kinds = [kind for module in MODULES for kind in module.history_kinds] + list(CORE_KINDS)
     rights = {kind.read_permission for kind in kinds}
     rights |= {permission for kind in kinds for permission in kind.restricted.values()}
     rights |= {kind.permission for module in MODULES for kind in module.loan_kinds}
+    rights |= {module.address_book.read for module in MODULES if module.address_book is not None}
     return tuple(sorted(rights))
 
 
@@ -136,11 +146,11 @@ def _without_values(row: Mapping[str, Any], hidden: set[str]) -> dict[str, Any]:
 def _restrict_core(
     tables: ModuleTables, group: Group, may: Callable[[str | None], bool]
 ) -> ModuleTables:
-    """Drops the history events and loans of kinds the reader may not see, and restricted fields.
+    """Drops what the reader may not see: kinds of events and loans, fields, the address book.
 
     The history of what belongs to the account counts only while the module is on in the group:
     it may have come from a group that left the account (#1041), and the right to read it says
-    nothing where the module is off.
+    nothing where the module is off. The same goes for the right to the address book.
 
     :param tables: The core tables, not changed.
     :param group: The exported group.
@@ -158,17 +168,29 @@ def _restrict_core(
         for kind in module.history_kinds
         if not kind.of_account or module_enabled(group, module.key)
     }
+    history |= {kind.key: kind.read_permission for kind in CORE_KINDS}
     loans = {kind.key: kind.permission for module in MODULES for kind in module.loan_kinds}
     allowed = {"history": history, "loans": loans}
+    addresses = any(
+        module.address_book is not None and may(module.address_book.read)
+        for module in enabled_modules(group)
+    )
     result = ModuleTables(files=list(tables.files))
     for table in tables.tables:
+        if table.name == ADDRESSES_SCHEMA.name and not addresses:
+            continue
         wanted = allowed.get(table.name)
         rows = table.rows
         if wanted is not None:
             # Fail closed: a kind no module announces has no permission to check, so it is dropped
             rows = [row for row in rows if row["kind"] in wanted and may(wanted[row["kind"]])]
         if table.name == "history":
-            rows = [_without_values(row, hidden[row["kind"]]) for row in rows]
+            # The history of the address book goes with the book, whose right a module gives
+            rows = [
+                _without_values(row, hidden.get(row["kind"], set()))
+                for row in rows
+                if row["kind"] != ADDRESS_KIND or addresses
+            ]
         result.tables.append(
             ExportTable(table.name, table.title, table.columns, rows, table.requires)
         )

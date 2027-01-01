@@ -3,11 +3,11 @@
    and shown in the language of the reader through role_log_detail (#581),
    the stored action keys as translated labels through role_log_action (#647). #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}{{ _("Änderungsprotokoll") }}{% endblock %}
+{% block admin_title %}{{ _("Rollenprotokoll") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ _("Änderungsprotokoll") }}</h1>
+    <h1>{{ _("Rollenprotokoll") }}</h1>
     <p><a href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Rollen") }}</a></p>
   </div>
 </div>

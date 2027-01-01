@@ -74,13 +74,14 @@ def test_navigation_lists_module_entries_and_marks_the_active_one() -> None:
 
     assert [(link.label, link.url) for link in links] == [
         ("Meine Mappe", "/g/beispiel/folder"),
+        ("Meine Notenanfragen", "/g/beispiel/part-requests/mine"),
         ("Übersicht", "/g/beispiel/music"),
         ("Notensätze", "/g/beispiel/scores"),
         ("Setlists", "/g/beispiel/setlists"),
         ("Repertoire", "/g/beispiel/repertoire"),
     ]
     # The start page is exact, so only its own path marks it active
-    assert [link.active for link in links] == [False, False, True, False, False]
+    assert [link.active for link in links] == [False, False, False, True, False, False]
 
 
 def test_each_module_gets_its_own_menu() -> None:
@@ -264,17 +265,20 @@ def test_entries_respect_the_permission(monkeypatch) -> None:
 
 
 def test_overview_tiles_come_from_the_module() -> None:
-    """A member of a group with only Noten sees "Meine Mappe" under "Für mich", five tiles below."""
+    """A member of a group with only Noten has two pages under "Für mich" and five tiles below."""
     sections = overview_sections(None, context(Role.MEMBER))
 
     assert titles(sections) == [
-        ("Für mich", ["Meine Mappe"]),
+        ("Für mich", ["Meine Mappe", "Meine Notenanfragen"]),
         (
             "Noten",
             ["Noten", "Notensätze", "Setlists", "Repertoire", "Unvollständige Notensätze"],
         ),
     ]
-    assert [tile.url for tile in sections[0].tiles] == ["/g/beispiel/folder"]
+    assert [tile.url for tile in sections[0].tiles] == [
+        "/g/beispiel/folder",
+        "/g/beispiel/part-requests/mine",
+    ]
     assert [tile.url for tile in sections[1].tiles] == [
         "/g/beispiel/music",
         "/g/beispiel/scores",
@@ -354,7 +358,7 @@ def test_group_administration_is_split_into_sections() -> None:
         ),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
-        ("Auswertung", ["Statistik", "Verbrauch"]),
+        ("Auswertung", ["Statistik", "Änderungen", "Verbrauch"]),
     ]
     links = group_admin_nav(board, "/g/beispiel/admin/members")
     assert [link.url for link in links] == [
@@ -371,6 +375,7 @@ def test_group_administration_is_split_into_sections() -> None:
         "/g/beispiel/admin/loan-terms",
         "/g/beispiel/admin/shops",
         "/g/beispiel/admin/stats",
+        "/g/beispiel/admin/change-log",
         "/g/beispiel/admin/usage",
     ]
     assert [link.label for link in links if link.active] == ["Mitglieder"]
@@ -418,7 +423,7 @@ def test_modules_add_sections_to_the_group_administration(monkeypatch) -> None:
     assert admin_outline(sections) == [
         ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Instrumente & Stimmen", "Export"]),
         ("Test", ["Einrichtung"]),
-        ("Auswertung", ["Statistik", "Verbrauch"]),
+        ("Auswertung", ["Statistik", "Änderungen", "Verbrauch"]),
     ]
     assert sections[1].links[0].url == "/g/beispiel/x/setup"
     assert sections[1].links[0].active

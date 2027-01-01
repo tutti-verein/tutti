@@ -26,10 +26,11 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.api.models import RequestModel, ResponseModel
 from tutti.api.paging import PageOut, PageQuery
-from tutti.history.kinds import HistoryKind
+from tutti.history.kinds import LOAN_EVENTS, HistoryKind
 from tutti.history.service import EventPage, events_page
 from tutti.loans.terms import terms_scope_label
 from tutti.models import ObjectEvent
+from tutti.models.history import EventOrigin
 from tutti.stored_text import in_source_language
 from tutti.templating import templates
 
@@ -37,8 +38,6 @@ logger = logging.getLogger(__name__)
 
 PACKAGE_DIR = str(Path(__file__).parents[1])
 
-# Events written by tutti.loans; their details name the recipient
-LOAN_EVENTS = frozenset({"loaned", "extended", "returned", "written_off", "confirmed"})
 # What of a loan event stays visible without the permission to lend: the dates, which terms
 # a confirmation covered (#421) and how many units of a stock (#483), never who
 LOAN_DATES = ("issued_on", "due_on", "returned_on", "terms", "quantity", "remaining")
@@ -60,6 +59,7 @@ class EventView:
     :param actor_name: Name of the actor at the time.
     :param data: Details, without recipient data for roles that may not lend.
     :param note: Note, empty for loan events of roles that may not lend.
+    :param origin: Where the change was made, ``None`` when that is not known (#1458).
     :param details: The details as part of the page, only set by ``page_event``.
     """
 
@@ -70,6 +70,7 @@ class EventView:
     actor_name: str | None
     data: dict[str, Any]
     note: str | None
+    origin: EventOrigin | None = None
     details: Markup = Markup("")
 
 
@@ -105,6 +106,7 @@ def visible_event(entry: ObjectEvent, show_recipients: bool) -> EventView:
         actor_name=entry.actor_name,
         data=data,
         note=note,
+        origin=entry.origin,
     )
 
 
@@ -204,6 +206,11 @@ class EventOut(ResponseModel):
         "{'files': [...]}, for loans recipient and dates. Keys may be added, ignore unknown ones"
     )
     note: str | None
+    origin: EventOrigin | None = Field(
+        default=None,
+        description="Where the change was made: web, app (every client of the API) or assistant "
+        "(MCP server); empty for older entries and automatic changes",
+    )
 
 
 class EventPageOut(PageOut[EventOut]):
@@ -241,6 +248,7 @@ def event_out(kind: HistoryKind, entry: ObjectEvent, show_recipients: bool) -> E
         actor_name=shown_entry.actor_name,
         data=shown_entry.data,
         note=shown_entry.note,
+        origin=shown_entry.origin,
     )
 
 

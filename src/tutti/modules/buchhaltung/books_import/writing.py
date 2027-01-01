@@ -18,7 +18,7 @@ from sqlalchemy import insert, update
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
-from tutti.history.actor import ACTOR_KEY
+from tutti.history.actor import ACTOR_KEY, ORIGIN_KEY
 from tutti.i18n import _
 from tutti.models import (
     Account,
@@ -345,6 +345,7 @@ def _write_entries(
                 "occurred_at": now,
                 "actor_id": actor_id,
                 "actor_name": actor_name,
+                "origin": db.info.get(ORIGIN_KEY),
                 "data": {"number": number},
             }
         )

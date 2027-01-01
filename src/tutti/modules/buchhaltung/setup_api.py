@@ -75,6 +75,12 @@ class AccountingSettingsOut(ResponseModel):
     second_approval_from: Decimal | None = Field(
         description="Expense claims from this amount on need a second approval, `null` for never"
     )
+    expense_sheet_note: OptionalText = Field(
+        description="Hint at the end of the blank sheet for expenses, `null` for the built-in one"
+    )
+    expense_sheet_footer: OptionalText = Field(
+        description="Footer of that sheet, a blank line starts the next of three columns"
+    )
     chart: OptionalText = Field(
         description="Shipped chart of accounts that was loaded, `null` for none"
     )
@@ -103,6 +109,10 @@ class AccountingSettingsPatch(RequestModel):
         decimal_places=2,
         description="Amount in euros; `null` means one approval is enough",
     )
+    expense_sheet_note: BlankText = Field(
+        None, max_length=1000, description="`null` brings the built-in hint back"
+    )
+    expense_sheet_footer: BlankText = Field(None, max_length=1000)
 
 
 def settings_out(request: Request, ctx: ApiGroupAccess, db: DbSession) -> AccountingSettingsOut:

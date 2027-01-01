@@ -1,0 +1,60 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Meine Notenanfragen" (#1467, my_part_requests in part_requests/routes.py): the printed parts the member asked for or
+   the Notenwart noted for them. What lies ready comes first; an open request can be taken back. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Meine Notenanfragen") %}
+{% from "part_requests/_dialog.html" import request_dialog, typed_fields, request_facts with context %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/part-requests/mine" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Meine Notenanfragen") }}</h1>
+    <p>{{ _("Noten, die du auf Papier brauchst, und wie weit sie sind.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#part-request-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Papiernoten anfragen") }}</button>
+  </div>
+</div>
+
+{% if requests %}
+<ul class="nw-list">
+  {% for each in requests %}
+  <li>
+    <div class="nw-row nw-part-request">
+      <span class="nw-grow">
+        <strong>{% if each.score_set_id %}<a href="/g/{{ ctx.group.slug }}/scores/{{ each.score_set_id }}">{{ each.piece_title }}</a>{% else %}{{ each.piece_title }}{% endif %}</strong>
+        <small class="d-block">{{ request_facts(each, reasons) }}</small>
+        {% if each.note %}<small class="d-block">{{ each.note }}</small>{% endif %}
+        {% if each.answer %}<small class="d-block"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("Notenwart: %(text)s", text=each.answer) }}</small>{% endif %}
+      </span>
+      <span class="nw-list-badges">
+        <span class="nw-badge {{ badges[each.status] }}">{{ statuses[each.status] }}</span>
+        <small class="nw-muted">{{ _("seit %(date)s", date=each.status_at|date_de) }}</small>
+      </span>
+      {% if each.status.value == "open" %}
+      <form method="post" action="{{ base }}/{{ each.id }}/withdraw" data-confirm="{{ _("Anfrage zu „%(title)s“ zurückziehen?", title=each.piece_title) }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-secondary">{{ _("Zurückziehen") }}<span class="visually-hidden"> {{ each.piece_title }}</span></button>
+      </form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-file-earmark-music" aria-hidden="true"></i>
+  <strong>{{ _("Du hast nichts angefragt.") }}</strong>
+  <p>{{ _("Fehlt dir ein Notenblatt oder kannst du nicht selbst drucken? Frag es hier an, dann besorgt es der Notenwart.") }}</p>
+</div>
+{% endif %}
+{% if pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if page > 1 %}<a class="btn btn-outline-secondary" href="{{ base }}?page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
+  {% if page < pages %}<a class="btn btn-outline-secondary" href="{{ base }}?page={{ page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+
+{% call request_dialog(ctx, reasons, false) %}{{ typed_fields(ctx, instruments, own_parts, false) }}{% endcall %}
+{% endblock %}

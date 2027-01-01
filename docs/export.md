@@ -72,6 +72,7 @@ Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoex
 | Inventar | `inventar.freigeben` | die Tabelle `shares` (Freigaben an andere Gruppen) |
 | Allgemein | je Art | die Tabelle `history` enthält nur Ereignisse von Arten, deren Verlauf die Person lesen darf (bei Tagesordnungspunkten, Themen, Beschlüssen und Aufgaben des Ausschusses also nur mit `ausschuss.vertraulich`, bei Anfragen an Helfer mit `organisation.helfer`), `loans` nur Ausleihen von Arten, die sie sehen darf |
 | Allgemein | `mitglieder.beitraege` | im Verlauf der Mitglieder (`history`) steht bei Beiträgen nur, dass sie sich geändert haben, nicht welche Beitragsart und welche Tage |
+| Allgemein | `ausschuss.lesen` oder `buchhaltung.buchen` | die Tabelle `addresses` (Adressbuch); es reicht eines der Rechte, solange sein Modul eingeschaltet ist |
 
 Noten und Import haben keine solchen Einschränkungen: Wer sie exportieren darf, sieht in der App alles, was darin steht.
 
@@ -171,6 +172,7 @@ Das Protokoll aller Objekte der Gruppe (Noten, Inventar, Ausleihen …), ältest
 | `user_name` | Text | Name des Benutzers zum Zeitpunkt des Ereignisses |
 | `data` | Text | Einzelheiten als JSON |
 | `note` | Text | Notiz zum Ereignis |
+| `origin` | Text | Herkunft: `web`, `app` oder `assistant` (KI-Assistent über den MCP-Server); leer bei automatischen Änderungen und bei Ereignissen aus der Zeit vor #1458 |
 
 ### loans
 
@@ -257,6 +259,7 @@ Wer wann welche Rolle oder Zuordnung geändert hat, ältestes zuerst.
 | `subject` | Text | Rolle oder Mitglied, das betroffen ist |
 | `detail` | Text | Einzelheiten als Text, nur in älteren Einträgen |
 | `detail_data` | Text | Einzelheiten als JSON (Rollennamen, Rechte) |
+| `origin` | Text | Herkunft: `web`, `app` oder `assistant` (KI-Assistent über den MCP-Server); leer bei automatischen Änderungen und bei Einträgen aus der Zeit vor #1458 |
 
 ### slug_aliases
 
@@ -267,6 +270,22 @@ Frühere Kurznamen der Gruppe; alte Adressen leiten auf den aktuellen weiter.
 | `id` | ID | ID des früheren Kurznamens |
 | `slug` | Text | Früherer Kurzname in Adressen (`/g/<slug>`) |
 | `created_at` | Zeit | Zeitpunkt, an dem der Kurzname durch eine Umbenennung frei wurde |
+
+### addresses
+
+Das Adressbuch der Gruppe: andere Vereine, Firmen und Stellen, an die sie schreibt (#1435).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Verein oder Name |
+| `contact_person` | Text | Ansprechperson |
+| `address` | Text | Straße, Postleitzahl und Ort als Zeilen |
+| `email` | Text | E-Mail-Adresse |
+| `salutation` | Text | Anrede als ganze Zeile |
+| `note` | Text | Notiz, steht nie im Schreiben |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
 ## Noten
 
@@ -448,6 +467,30 @@ Die Zeilen der Vorlagen in ihrer Reihenfolge: Stücke und Überschriften.
 | `score_set_id` | ID | ID des Notensatzes bei einem Stück, leer, wenn er gelöscht wurde |
 | `score_set_title` | Text | Titel des Werks beim Speichern der Vorlage |
 | `text` | Text | Text einer Überschrift |
+
+### part_requests
+
+Die fehlenden Noten (#1467): welche Stimme jemand auf Papier braucht und wie weit sie ist.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Anfrage |
+| `membership_id` | ID | ID der Mitgliedschaft, leer bei jemandem ohne Konto |
+| `person_name` | Text | Wer die Noten braucht |
+| `score_set_id` | ID | ID des Notensatzes, leer bei einem Stück, das nicht (mehr) im Archiv steht |
+| `title` | Text | Titel des Stücks |
+| `instrument_id` | ID | ID des Instruments |
+| `instrument_name` | Text | Name des Instruments |
+| `tuning` | Text | Stimmung |
+| `part` | Text | Stimmbezeichnung |
+| `reason` | Text | `lost` (verloren), `no_printer` (kann nicht selbst drucken), `never_received` (nie bekommen) oder `other` |
+| `note` | Text | Bemerkung für den Notenwart |
+| `status` | Text | `open`, `ready` (liegt bereit), `handed_over` (übergeben) oder `declined` (abgelehnt) |
+| `answer` | Text | Nachricht des Notenwarts |
+| `created_by_id` | ID | ID des Benutzers, der sie eingetragen hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `created_at` | Zeit | Wann angefragt |
+| `status_at` | Zeit | Seit wann der Status gilt |
 
 ## Import
 
@@ -698,7 +741,7 @@ Die Zeilen der Inventuren, eine je Gegenstand. Nummer, Bezeichnung und Einheit s
 
 ## Ausschuss
 
-Arbeitsmappe `ausschuss.xlsx`. Alle Tabellen beginnen mit `committee_`. Die Dokumente liegen als Dateien unter `files/<Gruppe>/ausschuss/documents/`, die Spalte `file` nennt ihren Pfad im Archiv (Links haben keine Datei, nur die Adresse in `url`). Vertrauliche Themen, Tagesordnungspunkte und Dokumente sind enthalten und tragen die Spalte `confidential` mit `ja`, denn der Kontoexport ist für die Besitzer des Kontos. Zeitpunkte (`created_at`, `signed_at` u. a.) stehen in der Ortszeit der Instanz, Uhrzeiten ohne Datum als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App, die Zuordnung alter Ids in importierten Protokollen (`committee_stored_ids`, sie reist in `export.json` mit) und die Vorschaubilder der Dokumente (sie entstehen aus dem Original neu).
+Arbeitsmappe `ausschuss.xlsx`. Alle Tabellen beginnen mit `committee_`. Die Dokumente liegen als Dateien unter `files/<Gruppe>/ausschuss/documents/`, die PDFs verschickter Schreiben unter `files/<Gruppe>/ausschuss/letters/`, die Spalte `file` nennt ihren Pfad im Archiv (Links haben keine Datei, nur die Adresse in `url`). Vertrauliche Themen, Tagesordnungspunkte und Dokumente sind enthalten und tragen die Spalte `confidential` mit `ja`, denn der Kontoexport ist für die Besitzer des Kontos. Zeitpunkte (`created_at`, `signed_at` u. a.) stehen in der Ortszeit der Instanz, Uhrzeiten ohne Datum als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App, die Zuordnung alter Ids in importierten Protokollen (`committee_stored_ids`, sie reist in `export.json` mit) und die Vorschaubilder der Dokumente (sie entstehen aus dem Original neu).
 
 ### committee_offices
 
@@ -735,6 +778,8 @@ Die Einstellungen des Moduls, genau eine Zeile (Standardwerte, wenn nichts gespe
 | `reminders_enabled` | ja/nein | Erinnerungsmail an die Zuständigen vor einer Sitzung ist eingeschaltet (Standard: aus) |
 | `reminder_days_before` | Zahl | Wie viele Tage vor der Sitzung erinnert wird (1 bis 14) |
 | `reminder_hour` | Zahl | Uhrzeit (Stunde, 0 bis 23, Ortszeit), zu der die Erinnerung rausgeht |
+| `letter_sender` | Text | Absender über der Anschrift der Schreiben |
+| `letter_footer` | Text | Fußzeile der Schreiben, eine Leerzeile beginnt die nächste Spalte |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
 ### committee_seats
@@ -1149,6 +1194,67 @@ Die Geburtstage, um die sich der Ausschuss kümmert: Geschenk, Ständchen, Besuc
 | `serenade` | Text | `wanted`, `unwanted` oder `unknown` |
 | `visitors` | Text | Wer besucht |
 | `done` | ja/nein | Erledigt |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_letters
+
+Die Schreiben des Ausschusses, etwa Einladungen an andere Vereine. Das PDF eines verschickten Schreibens liegt unter `files/`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `subject` | Text | Betreff |
+| `salutation` | Text | Anrede für Empfänger ohne eigene |
+| `body` | Text | Text (Markdown) |
+| `place` | Text | Ort neben dem Datum |
+| `written_on` | Datum | Datum des Schreibens |
+| `closing` | Text | Gruß |
+| `signer` | Text | Name unter der Unterschrift |
+| `signer_role` | Text | Amt unter dem Namen |
+| `link_kind` | Text | Art des Objekts eines anderen Moduls (`organisation.project`) |
+| `link_id` | ID | ID dieses Objekts |
+| `sent_on` | Datum | Tag, an dem es als verschickt markiert wurde; leer bei einem Entwurf |
+| `size_bytes` | Zahl | Größe des abgelegten PDFs in Bytes |
+| `sha256` | Text | SHA-256 des abgelegten PDFs |
+| `file` | Text | Pfad des PDFs im Archiv (`files/<Gruppe>/ausschuss/letters/…`), leer bei einem Entwurf |
+| `created_by_id` | ID | ID des Benutzers (Ersteller) |
+| `created_by_name` | Text | Name des Benutzers (Ersteller) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_letter_recipients
+
+Die Empfänger der Schreiben mit der Anschrift, an die das Schreiben ging.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `letter_id` | ID | ID des Schreibens (`committee_letters`) |
+| `letter_subject` | Text | Betreff des Schreibens |
+| `position` | Zahl | Platz in der Liste |
+| `address_id` | ID | ID im Adressbuch (`addresses` im Teil „Allgemein“), leer bei eigenen Angaben |
+| `name` | Text | Verein oder Name |
+| `contact_person` | Text | Ansprechperson |
+| `address` | Text | Straße, Postleitzahl und Ort als Zeilen |
+| `email` | Text | E-Mail-Adresse |
+| `salutation` | Text | Anrede als ganze Zeile |
+| `page_count` | Zahl | Seiten dieses Empfängers im abgelegten PDF |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_letter_templates
+
+Die Vorlagen der Schreiben, mit Platzhaltern wie `{projekt}`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name |
+| `subject` | Text | Betreff |
+| `salutation` | Text | Anrede |
+| `body` | Text | Text (Markdown) |
+| `closing` | Text | Gruß |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
 | `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
 
@@ -2168,6 +2274,7 @@ Die Wertelisten des Vereins: Status, Bereiche und Funktionen, je Eintrag eine Ze
 | `kind` | Text | Liste: `status`, `area`, `function`, `qualification` oder `relation` |
 | `name` | Text | Name des Eintrags |
 | `meaning` | Text | Nur bei Status: Bedeutung unabhängig vom Namen, `active`, `supporting`, `honorary`, `external`, `helper`, `guest`, `left` oder `deceased`; leer für eine Mitgliedschaft ohne besondere Regel |
+| `other_club` | ja/nein | Nur bei Status: ob er für die Zeit in einem anderen Verein steht (#1440) |
 | `position` | Zahl | Stelle in der Liste, ab 0; der erste laufende Status ist der Hauptstatus |
 | `group_id` | ID | Nur bei Bereichen: ID der Gruppe, für die der Bereich steht |
 | `group_name` | Text | Name dieser Gruppe |
@@ -2380,6 +2487,53 @@ Wie `register_field_values`, aber für die Felder mit der Sichtbarkeit `bearbeit
 | `field_name` | Text | Name des Feldes |
 | `value` | Text | Der Wert |
 
+### register_own_lists
+
+Die Listen, die der Verein selbst zusammengestellt hat (#1439), je Liste eine Zeile: Filter, Reihenfolge und Papier. Personen stehen nicht darin, eine Liste sucht sie bei jedem Öffnen neu.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Liste |
+| `name` | Text | Name der Liste, im Verein eindeutig |
+| `description` | Text | Beschreibung, leer ohne |
+| `query` | Text | Suchwörter des Filters, leer ohne |
+| `status_id` | ID | ID des Status in `register_values`, nach dem die Liste filtert, leer ohne |
+| `status_name` | Text | Name dieses Status. Steht hier ein Name ohne ID, wurde der Wert gelöscht (gilt für alle Filter mit ID und Name) |
+| `area_id` | ID | ID des Bereichs in `register_values` |
+| `area_name` | Text | Name dieses Bereichs |
+| `function_id` | ID | ID der Funktion in `register_values` |
+| `function_name` | Text | Name dieser Funktion |
+| `instrument_id` | ID | ID des Instruments |
+| `instrument_name` | Text | Name dieses Instruments |
+| `field_id` | ID | ID des eigenen Feldes in `register_fields` |
+| `field_name` | Text | Name dieses Feldes |
+| `field_value` | Text | Wert, den das eigene Feld haben muss, geschrieben wie in `register_field_values`. Nur mit `mitglieder.bearbeiten` |
+| `age_from` | Zahl | Mindestalter, leer ohne |
+| `age_to` | Zahl | Höchstalter, leer ohne |
+| `birth_month` | Zahl | Geburtsmonat von 1 bis 12, leer ohne |
+| `unguarded` | Ja/Nein | Nur Minderjährige ohne Erziehungsberechtigte |
+| `incomplete` | Text | Nur Personen, denen etwas fehlt: `any`, `contacts` oder `mandate`, leer ohne |
+| `former` | Ja/Nein | Auch Ausgetretene und Verstorbene |
+| `sort` | Text | Sortierung: `name`, `number`, `city`, `status`, `age` oder `birthday`, mit `-` davor umgekehrt |
+| `group_by` | Text | Gruppierung: `area`, `status`, `function`, `instrument` oder `city`, leer ohne |
+| `landscape` | Ja/Nein | PDF im Querformat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### register_own_list_columns
+
+Die Spalten dieser Listen (#1439), je Spalte eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Spalte |
+| `list_id` | ID | ID der Liste in `register_own_lists` |
+| `list_name` | Text | Name der Liste |
+| `position` | Zahl | Stelle von links, die erste ist 0 |
+| `kind` | Text | Was die Spalte zeigt, etwa `name`, `city` oder `birthday`, `field` für ein eigenes Feld und `blank` für eine leere Spalte (alle Werte in der [API-Doku](api/modelle.md#listcolumnkind)) |
+| `field_id` | ID | ID des eigenen Feldes in `register_fields`, nur bei `field` |
+| `field_name` | Text | Name dieses Feldes, auch nach dem Löschen |
+| `label` | Text | Überschrift einer leeren Spalte |
+
 ### register_relations
 
 Die Beziehungen zwischen Personen (#716), je Beziehung eine Zeile: „Person A ist <Beziehungsart> von Person B“. Die Beziehungsarten stehen in `register_values` (Liste `relation`).
@@ -2406,15 +2560,41 @@ Der Ehrungskatalog des Vereins (#717), je Ehrung eine Zeile. Der Name ist im Ver
 | `id` | ID | ID der Ehrung |
 | `name` | Text | Name der Ehrung |
 | `issuer` | Text | Wer sie verleiht: `verband`, `verein` oder `kreis` |
-| `basis` | Text | Was die Jahre zählen: `active_years` (aktive Jahre), `member_years` (Mitgliedsjahre), `function_years` (Funktionsjahre), `supporting_years` (fördernde Jahre), `total_years` (Gesamtmitgliedschaft) oder `none` (ohne Regel, wird nie fällig) |
-| `years` | Zahl | Volle Jahre, die erreicht sein müssen, leer ohne Regel |
-| `function_id` | ID | ID der Funktion in `register_values`, nur bei `function_years` (leer: jede Funktion) |
+| `basis` | Text | Was die Jahre zählen: `active_years` (aktive Jahre), `member_years` (Mitgliedsjahre), `function_years` (Funktionsjahre), `supporting_years` (fördernde Jahre), `total_years` (Gesamtmitgliedschaft), `conditions` (eine von mehreren Voraussetzungen, siehe `register_honour_conditions`) oder `none` (ohne Regel, wird nie fällig) |
+| `years` | Zahl | Volle Jahre, die erreicht sein müssen, leer ohne Regel und bei `conditions` |
+| `function_id` | ID | ID der Funktion in `register_values`, nur bei `function_years` mit genau einer Funktion (leer: jede Funktion oder mehrere, siehe `register_honour_offices`) |
 | `function_name` | Text | Name dieser Funktion |
 | `min_active_years` | Zahl | Aktive Jahre, die `total_years` mindestens verlangt, 0 ohne Mindestzahl |
 | `max_years_after_end` | Zahl | Wie viele Jahre das Ende der gezählten Zeit am Stichtag höchstens zurückliegen darf, leer ohne Frist |
+| `own_club_only` | Ja/Nein | Ob nur die Zeit im eigenen Verein zählt, ohne die Status mit `other_club` (#1440) |
+| `grants_honorary` | Ja/Nein | Ob die Ehrung die Ehrenmitgliedschaft ist (#1441) |
 | `position` | Zahl | Stelle im Katalog, die erste ist 0 |
 | `archived` | Ja/Nein | Ob die Ehrung archiviert ist (wird nicht mehr angeboten und nicht berechnet) |
 | `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### register_honour_conditions
+
+Die Voraussetzungen der Ehrungen mit der Grundlage `conditions` (#1441), je Voraussetzung eine Zeile. Eine davon genügt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Voraussetzung |
+| `honour_id` | ID | ID der Ehrung in `register_honours` |
+| `honour_name` | Text | Name der Ehrung |
+| `position` | Zahl | Stelle in der Ehrung, die erste ist 0 |
+| `member_years` | Zahl | Mitgliedsjahre, die erreicht sein müssen |
+| `office_years` | Zahl | Amtsjahre, die dazu erreicht sein müssen, 0 ohne |
+
+### register_honour_offices
+
+Die Funktionen, deren Zeit bei einer Ehrung zählt, je Ehrung und Funktion eine Zeile: bei `function_years` die ausgewählten (#1454, ohne Zeile zählt jede), bei `conditions` die für die Amtsjahre (#1441).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `honour_id` | ID | ID der Ehrung in `register_honours` |
+| `honour_name` | Text | Name der Ehrung |
+| `function_id` | ID | ID der Funktion in `register_values` |
+| `function_name` | Text | Name der Funktion |
 
 ### register_person_honours
 
@@ -2542,7 +2722,7 @@ Die Bankdaten der Personen (#719), eine Zeile je Person mit Bankdaten. Das Manda
 
 ### register_settings
 
-Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID oder das Konto des Vereins gesetzt ist oder Ehrenmitglieder beitragsfrei sind. Die weiterer Rechtsträger stehen in `register_creditors`.
+Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID oder das Konto des Vereins gesetzt ist, Ehrenmitglieder beitragsfrei sind oder die Beitrittserklärung eigene Texte hat. Die weiterer Rechtsträger stehen in `register_creditors`.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
@@ -2550,6 +2730,7 @@ Die Einstellungen der Kartei (#719, #720), eine Zeile, sobald die Gläubiger-ID 
 | `iban_hint` | Text | Land und letzte vier Stellen der IBAN, auf die die Bank eingezogene Beiträge gutschreibt |
 | `account_holder` | Text | Inhaber dieses Kontos, leer für den Namen des Vereins |
 | `honorary_exempt` | Ja/Nein | Ob Ehrenmitglieder dem Verein keinen Beitrag zahlen (#1409) |
+| `joining_form` | Text | Eigene Texte der Beitrittserklärung (#1429) als JSON, leer ohne |
 
 ### register_mandates
 
@@ -2582,6 +2763,7 @@ Womit weitere Rechtsträger des Kontos Beiträge einziehen (#1391), eine Zeile j
 | `iban_hint` | Text | Land und letzte vier Stellen der IBAN, auf die die Bank eingezogene Beiträge gutschreibt |
 | `account_holder` | Text | Inhaber dieses Kontos, leer für den Namen des Rechtsträgers |
 | `honorary_exempt` | Ja/Nein | Ob Ehrenmitglieder ihm keinen Beitrag zahlen (#1409) |
+| `joining_form` | Text | Eigene Texte der Beitrittserklärung (#1429) als JSON, leer ohne |
 
 ### register_fee_runs
 
@@ -2705,6 +2887,15 @@ Die Aufbewahrungsfristen der Kartei (#724), eine Zeile, sobald sie gespeichert w
 | `deceased_months` | Zahl | Monate nach dem Tod, leer: Verstorbene bleiben für die Chronik |
 | `keep_chronicle` | ja/nein | Ob nach dem Löschen Name, Nummer, Ehrungen und Zeiträume als Chronik bleiben |
 
+### register_honour_settings
+
+Die Regeln für alle Ehrungen (#1440, #1442), eine Zeile, sobald der Verein sie einmal gespeichert hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `active_covers_supporting` | ja/nein | Ob eine verliehene Ehrung für aktive Jahre die Stufen für fördernde Jahre und die Gesamtmitgliedschaft desselben Herausgebers bis zur gleichen Zahl von Jahren ersetzt |
+| `honorary_ends_club_honours` | ja/nein | Ob Ehrenmitglieder keine weiteren Ehrungen des Vereins bekommen |
+
 ### register_bank_access
 
 Wer Bankdaten angesehen, geändert, gelöscht, in eine Auskunft übernommen oder mit der Datei eines Beitragslaufs heruntergeladen hat (#724, #720), nur mit `mitglieder.protokoll`. Die Bankdaten selbst stehen nicht darin.
@@ -2755,6 +2946,8 @@ Die Einstellungen der Buchhaltung, eine Zeile.
 | `integrity_checked_at` | Zeit | Wann Protokoll und festgeschriebene Buchungen zuletzt geprüft wurden |
 | `integrity_findings` | Text | Was diese Prüfung fand, als JSON; leer, wenn alles unverändert ist |
 | `second_approval_from` | Dezimalzahl | Betrag, ab dem eine Auslage eine zweite Freigabe braucht, leer für nie |
+| `expense_sheet_note` | Text | Hinweis auf dem Vordruck für Auslagen (#1429), leer für den vorgegebenen |
+| `expense_sheet_footer` | Text | Fußzeile dieses Vordrucks |
 | `expenses_told_on` | Datum | Wann der Kassier zuletzt eine E-Mail zu Auslagen bekam |
 | `last_claim_number` | Zahl | Zuletzt vergebene Nummer einer Auslage, auch einer gelöschten |
 | `created_at` | Zeit | Angelegt |

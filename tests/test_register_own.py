@@ -178,7 +178,10 @@ def test_an_address_change_opens_one_notice_without_values(env: Env) -> None:
     same = env.client.patch(ME, json={"street": "Neuer Weg 7"}, headers=env.headers)
     assert same.status_code == 200
     assert len(notices(env)) == 1
-    assert len(env.db.scalars(select(ObjectEvent).where(ObjectEvent.event == "updated")).all()) == 2
+    again = select(ObjectEvent).where(
+        ObjectEvent.kind == PERSON_KIND, ObjectEvent.event == "updated"
+    )
+    assert len(env.db.scalars(again).all()) == 2
 
 
 def test_a_text_that_is_too_long_is_refused(env: Env) -> None:
@@ -409,7 +412,10 @@ def test_setting_a_consent_to_its_current_state_records_nothing(env: Env) -> Non
     )
 
     assert env.db.scalars(select(RegisterConsent)).all() == []
-    assert env.db.scalars(select(ObjectEvent).where(ObjectEvent.event == "updated")).all() == []
+    changed = select(ObjectEvent).where(
+        ObjectEvent.kind == PERSON_KIND, ObjectEvent.event == "updated"
+    )
+    assert env.db.scalars(changed).all() == []
 
 
 def test_the_notice_upsert_keeps_one_open_row_and_survives_a_lost_race(env: Env) -> None:

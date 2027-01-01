@@ -22,6 +22,7 @@ from tutti.access import (
     ApiGroupAccess,
     GroupAccess,
     GroupContext,
+    RequireAnyApiPermission,
     RequireApiPermission,
     RequireApiRight,
     RequirePermission,
@@ -110,6 +111,28 @@ class RequireApiToChange(RequireApiPermission):
         return context
 
 
+class RequireAnyApiToChange(RequireAnyApiPermission):
+    """Like ``RequireApiToChange``, but any of several permissions opens the route (#1449).
+
+    The route checks itself which permission a field needs.
+    """
+
+    def __call__(  # type: ignore[override]
+        self, request: Request, db: DbSession, context: ApiGroupAccess
+    ) -> GroupContext:
+        """Checks the permissions, then locks the group.
+
+        :param request: Current request.
+        :param db: Database session of the request.
+        :param context: Group context of the API request.
+        :return: The same context when one of the permissions is granted.
+        :raises HTTPException: 403 when none is.
+        """
+        super().__call__(context)
+        _lock_for_change(request, db, context)
+        return context
+
+
 def hold_after_upload(request: Request, db: Session, ctx: GroupContext) -> GroupContext:
     """Locks the group once the files of an upload are ready, and checks the right once more.
 
@@ -157,6 +180,11 @@ ApiCommitteeUploadAccess = ApiCommitteeSendAccess
 # writing needs ``TEMPLATES``
 CommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequireToChange(TEMPLATES))]
 ApiCommitteeTemplatesAccess = Annotated[GroupContext, Depends(RequireApiToChange(TEMPLATES))]
+# Changing a meeting: its rules of procedure need ``TEMPLATES`` like the rules of a template, every
+# other field ``WRITE`` (decision of 30.12.2026, #1449)
+ApiCommitteeMeetingAccess = Annotated[
+    GroupContext, Depends(RequireAnyApiToChange(WRITE, TEMPLATES))
+]
 # Own tasks (#597): a personal router, the registry checks the module switch only, so every route
 # of it names its permission
 CommitteeOwnAccess = Annotated[GroupContext, Depends(RequirePermission(OWN))]

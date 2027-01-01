@@ -161,7 +161,7 @@ Some codes bring further keys in `detail`; they are listed below and at the endp
 | `reserved` | 409 | A project reserved the object in this period |
 | `in_use` | 409 | Something else depends on it (last type, account with entries, assigned role). Archive it or detach that first |
 | `archived` | 409 | The chosen entry is archived |
-| `closed` | 409 | Closed and no longer changeable (played setlist, minutes, fiscal year, locked entry, locked account, fee run) |
+| `closed` | 409 | Closed and no longer changeable (played setlist, minutes, fiscal year, locked entry, locked account, fee run, part request that was dealt with) |
 | `managed` | 409 | Managed by Tutti itself: a standard role or a membership from the member register |
 | `last_owner` | 409 | The group or account needs at least one owner |
 | `running` | 409 | An import, export, or stock count is still running. Try again later |
@@ -170,7 +170,7 @@ Some codes bring further keys in `detail`; they are listed below and at the endp
 | `quota_exceeded` | 409 | The quota of the account is full: `metric` (e.g. `storage`), `limit`, `used`. Only freeing up space or a larger quota helps |
 | `open_loans` | 409 | The member still has loans: `total`, `phrase`. `confirm` removes them anyway |
 | `nothing_open` | 409 | The person has nothing on loan |
-| `nothing_to_download` | 409 | The folder has no part for this member, or the fee run has no file for the bank |
+| `nothing_to_download` | 409 | The folder has no part for this member, none of the chosen part requests has a PDF, or the fee run has no file for the bank |
 | `terms_changed` | 409 | The loan terms changed since they were read |
 | `too_many_reports` | 409 | Too many open reports of the member or photos about this item |
 | `client_id_taken` | 409 | The `client_id` belongs to another entry |
@@ -232,11 +232,7 @@ Anything that breaks existing clients (removing or renaming a field, changing a 
 
 The test does not detect what is not in the schema: a changed meaning, another `code` of an error, headers such as `Retry-After` and `ETag`. The rule applies to them all the same.
 
-**Preliminary routes.** New routes can be published before they are frozen. Until then they may change even within `v1`; [endpunkte.md](endpunkte.md) marks them as "Preliminary". At the moment these are the routes of the start page "For me" (#1370):
-
-- `GET /api/v1/g/{slug}/mine/blocks`
-- `PUT /api/v1/g/{slug}/mine/blocks/preferences`
-- `DELETE /api/v1/g/{slug}/mine/blocks/preferences`
+**Preliminary routes.** New routes can be published before they are frozen. Until then they may change even within `v1`; [endpunkte.md](endpunkte.md) marks them as "Preliminary". At the moment these are the missing parts (#1467): `GET /api/v1/g/{slug}/part-requests`, `POST /api/v1/g/{slug}/part-requests`, `POST /api/v1/g/{slug}/part-requests/status`, `GET /api/v1/g/{slug}/part-requests/print.pdf`, `DELETE /api/v1/g/{slug}/part-requests/{request_id}`, `GET /api/v1/g/{slug}/part-requests/mine`, `POST /api/v1/g/{slug}/part-requests/mine`, `DELETE /api/v1/g/{slug}/part-requests/mine/{request_id}`.
 
 ## Maintaining this documentation
 

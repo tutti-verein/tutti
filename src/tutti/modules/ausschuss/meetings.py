@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date, time
 from typing import Any
 
-from sqlalchemy import delete, exists, or_, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
@@ -43,7 +43,6 @@ from tutti.models import (
     CommitteeMeetingVersion,
     CommitteeReminderSent,
     CommitteeRubric,
-    CommitteeSeat,
     CommitteeSection,
     CommitteeSignature,
     CommitteeTask,
@@ -68,9 +67,11 @@ from tutti.modules.ausschuss.assembly_rules import (
     checked_assembly,
 )
 from tutti.modules.ausschuss.common import (
+    CastingVoteUsed,
     CommitteeError,
     MinutesKept,
     Person,
+    RulesFixed,
     changes_of,
     check_times,
     deleted_flag,
@@ -89,12 +90,23 @@ from tutti.modules.ausschuss.history import (
     ITEM_KIND,
     MEETING_FIELDS,
     MEETING_KIND,
+    RULE_LABELS,
     TASK_KIND,
 )
 from tutti.modules.ausschuss.history_text import MEETING_STATUS_LABELS
 from tutti.modules.ausschuss.items import settle_topics
 from tutti.modules.ausschuss.loading import rubric_in_group, template_in_group
-from tutti.modules.ausschuss.quorum import Rules, apply_rules, rules_of
+from tutti.modules.ausschuss.quorum import (
+    Rules,
+    apply_rules,
+    checked_rules,
+    recorded_rules,
+    require_open_quorum,
+    rules_from_template,
+    rules_of,
+    seats_on_day,
+)
+from tutti.modules.ausschuss.recorded import DOCUMENT_KIND
 from tutti.modules.ausschuss.snapshot import closing_snapshot, snapshot_checksum
 from tutti.modules.ausschuss.tasks import set_task_status, settled_at
 from tutti.modules.ausschuss.topics import change_topic_status, release_topic_if_unused
@@ -136,9 +148,12 @@ def _meeting_values(db: Session, meeting: CommitteeMeeting) -> dict[str, Any]:
 
     :param db: Database session.
     :param meeting: The meeting.
-    :return: Values by the names of ``MEETING_FIELDS``, people as their display names.
+    :return: Values by the names of ``MEETING_FIELDS``, people as their display names; the rules
+        of procedure are missing, ``update_rules`` records them.
     """
-    values: dict[str, Any] = {name: getattr(meeting, name, None) for name in MEETING_FIELDS}
+    values: dict[str, Any] = {
+        name: getattr(meeting, name, None) for name in MEETING_FIELDS if name not in RULE_LABELS
+    }
     values["chair"] = person_label(db, meeting.chair_membership_id, meeting.chair_name)
     values["minutes_by"] = person_label(
         db, meeting.minutes_by_membership_id, meeting.minutes_by_name
@@ -335,10 +350,10 @@ def plan_meeting(
     values: MeetingValues,
     template: CommitteeTemplate | None = None,
 ) -> CommitteeMeeting:
-    """Creates a meeting like ``create_meeting`` and lists the line-up as expected.
+    """Creates a meeting like ``create_meeting`` and lists the committee as expected.
 
     This is what "new meeting" does in the pages and the API: the sections of the template and
-    the people who hold a seat on the day as ``expected``.
+    the members of the committee on the day as ``expected`` (``expect_seats``).
 
     :param db: Database session, the caller commits.
     :param group: Group of the committee.
@@ -440,6 +455,69 @@ def update_meeting(
             data={"changes": changes},
         )
     return meeting
+
+
+def update_rules(
+    db: Session, group: Group, meeting: CommitteeMeeting, rules: Rules
+) -> CommitteeMeeting:
+    """Changes the rules of procedure of a planned meeting and records what changed (#1449).
+
+    Agenda and attendance stay. Once the meeting runs its rules are fixed: decisions may already
+    have been taken by them.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the request.
+    :param meeting: The meeting, loaded with ``loading.meeting_in_group``.
+    :param rules: All rules as they shall be.
+    :return: The meeting, flushed.
+    :raises MeetingLocked: when the minutes are closed.
+    :raises RulesFixed: when the meeting is not ``planned``.
+    :raises CastingVoteUsed: when the casting vote goes although a decision used it.
+    :raises CommitteeError: when a rule is not possible, e.g. a share of the members for a general
+        meeting.
+    """
+    meeting = writable_meeting(db, meeting.id)
+    if meeting.status != MeetingStatus.PLANNED:
+        raise RulesFixed
+    rules = checked_rules(rules)
+    require_open_quorum(meeting.kind, rules)
+    if not rules.casting_vote and db.scalar(
+        select(CommitteeDecision.id)
+        .where(
+            CommitteeDecision.meeting_id == meeting.id,
+            CommitteeDecision.casting_vote_used.is_(True),
+        )
+        .limit(1)
+    ):
+        raise CastingVoteUsed
+    before = recorded_rules(meeting)
+    apply_rules(meeting, rules)
+    db.flush()
+    changes = changes_of(before, recorded_rules(meeting))
+    if changes:
+        record_event(
+            db,
+            group_id=group.id,
+            kind=MEETING_KIND,
+            object_id=meeting.id,
+            event="updated",
+            data={"changes": changes},
+        )
+    return meeting
+
+
+def template_rules(db: Session, group: Group, meeting: CommitteeMeeting) -> Rules:
+    """Reads the rules the template of a meeting has now, as the meeting can take them over.
+
+    :param db: Database session.
+    :param group: Group of the request.
+    :param meeting: The meeting.
+    :return: The rules, fitted to the kind of the meeting.
+    :raises CommitteeError: for a meeting without a template or whose template was deleted.
+    """
+    if meeting.template_id is None:
+        raise CommitteeError(_("Zu dieser Sitzung gibt es keine Vorlage mehr."))
+    return rules_from_template(meeting, template_in_group(db, group, meeting.template_id))
 
 
 def _forget_reminders(db: Session, meeting: CommitteeMeeting) -> None:
@@ -872,8 +950,9 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
 
     The history of the meeting, its items, decisions and tasks goes as well, also the entries of
     objects deleted before (their ``deleted`` event names the meeting): it names free-text
-    people. Of confidential tasks one event without any text stays, because the minutes of later
-    meetings may name them (#1087). Documents are removed through the session so the storage quota
+    people. One event stays, so the change log of the group tells who deleted which meeting (#1458).
+    Of confidential tasks one event without any text stays, because the minutes of later meetings
+    may name them (#1087). Documents are removed through the session so the storage quota
     gets the bytes back; their files go after the commit. Topics only this meeting had scheduled go
     back to ``requested``. Minutes in ``signing`` or ``final`` cannot be deleted, and reopening them
     does not change that: the closed version, its signatures and the numbers of the decisions stay
@@ -916,6 +995,7 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
                 ObjectEvent.data["meeting"].astext == str(meeting.id),
             )
         )
+    db.flush()
     secret_tasks = confidential_object_ids(db, meeting.group_id).intersection(task_ids)
     db.execute(
         delete(ObjectEvent).where(
@@ -924,8 +1004,20 @@ def delete_meeting(db: Session, meeting: CommitteeMeeting, store: FileStore) -> 
             | ((ObjectEvent.kind == ITEM_KIND) & ObjectEvent.object_id.in_(item_ids))
             | ((ObjectEvent.kind == DECISION_KIND) & ObjectEvent.object_id.in_(decision_ids))
             | ((ObjectEvent.kind == TASK_KIND) & ObjectEvent.object_id.in_(task_ids))
-            | ((ObjectEvent.kind == ELECTION_KIND) & ObjectEvent.object_id.in_(election_ids)),
+            | ((ObjectEvent.kind == ELECTION_KIND) & ObjectEvent.object_id.in_(election_ids))
+            | (
+                (ObjectEvent.kind == DOCUMENT_KIND)
+                & (ObjectEvent.data["meeting"].astext == str(meeting.id))
+            ),
         )
+    )
+    record_event(
+        db,
+        group_id=meeting.group_id,
+        kind=MEETING_KIND,
+        object_id=meeting.id,
+        event="deleted",
+        data={"title": meeting.title, "day": meeting.day},
     )
     for task_id in sorted(secret_tasks):
         record_event(
@@ -1048,9 +1140,9 @@ def set_own_attendance(
     membership: Membership,
     status: AttendanceStatus,
 ) -> CommitteeAttendance:
-    """Lets a person of the line-up say whether they come, come online or are excused.
+    """Lets a member of the committee say whether they come, come online or are excused.
 
-    Allowed for someone who holds a seat on the day of the meeting or is already on the list,
+    Allowed for someone who is in the committee on the day of the meeting or already on the list,
     while the meeting is ``planned`` or ``running``.
 
     :param db: Database session, the caller commits.
@@ -1061,7 +1153,7 @@ def set_own_attendance(
     :return: The entry, flushed.
     :raises MeetingLocked: when the minutes are closed.
     :raises CommitteeError: for another status, another state of the meeting, or a person who is
-        neither in the line-up nor on the list.
+        neither in the committee nor on the list.
     """
     if status not in OWN_ATTENDANCE:
         raise CommitteeError(
@@ -1075,14 +1167,20 @@ def set_own_attendance(
         )
     if membership.group_id != group.id or not may_answer(db, meeting, membership):
         raise CommitteeError(
-            _("Nur Personen der Besetzung können ihre Teilnahme selbst melden."), "status"
+            _(
+                "Nur Mitglieder des Ausschusses und Personen auf der Liste können ihre "
+                "Teilnahme selbst melden."
+            ),
+            "status",
         )
     return set_attendance(db, group, meeting, Person(membership_id=membership.id), status)
 
 
 def may_answer(db: Session, meeting: CommitteeMeeting, membership: Membership) -> bool:
-    """Tells whether a member holds a seat on the day of the meeting or is on its list.
+    """Tells whether a member is in the committee on the day of the meeting or is on its list.
 
+    A seat outside the committee (an auditor, ``CommitteeOffice.in_committee`` off) does not count:
+    whoever holds only such a seat answers once somebody put them on the list (#1448).
     The state of the meeting is not looked at, the caller checks it. Pages show the answer buttons
     with this, ``set_own_attendance`` creates the entry of someone who is not on the list yet.
 
@@ -1098,23 +1196,15 @@ def may_answer(db: Session, meeting: CommitteeMeeting, membership: Membership) -
         )
     ):
         return True
-    return (
-        db.scalar(
-            select(CommitteeSeat.id).where(
-                CommitteeSeat.group_id == meeting.group_id,
-                CommitteeSeat.membership_id == membership.id,
-                or_(CommitteeSeat.active_from.is_(None), CommitteeSeat.active_from <= meeting.day),
-                or_(CommitteeSeat.active_to.is_(None), CommitteeSeat.active_to >= meeting.day),
-            )
-        )
-        is not None
-    )
+    return any(seat.membership_id == membership.id for seat, _, _ in seats_on_day(db, meeting))
 
 
 def expect_seats(db: Session, group: Group, meeting: CommitteeMeeting) -> list[CommitteeAttendance]:
-    """Lists the people of the line-up as expected, those who hold a seat on the day of the meeting.
+    """Lists the members of the committee on the day of the meeting as expected.
 
-    People already on the list keep their status.
+    Who that is says ``quorum.seats_on_day``, the same people the quorum counts: with offices only
+    seats at offices of the committee, so no auditors, at a general meeting neither (#1448). People
+    already on the list keep their status.
 
     :param db: Database session, the caller commits.
     :param group: Group of the committee.
@@ -1124,15 +1214,7 @@ def expect_seats(db: Session, group: Group, meeting: CommitteeMeeting) -> list[C
     """
     meeting = writable_meeting(db, meeting.id)
     added: list[CommitteeAttendance] = []
-    for seat in db.scalars(
-        select(CommitteeSeat)
-        .where(CommitteeSeat.group_id == group.id)
-        .order_by(CommitteeSeat.position, CommitteeSeat.id)
-    ):
-        if (seat.active_from and seat.active_from > meeting.day) or (
-            seat.active_to and seat.active_to < meeting.day
-        ):
-            continue
+    for seat, _is_chair, _order in seats_on_day(db, meeting):
         if seat.membership_id is None and seat.name is None:
             continue
         known = db.scalar(

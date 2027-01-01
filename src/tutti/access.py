@@ -50,7 +50,7 @@ from tutti.models import (
     User,
     membership_roles,
 )
-from tutti.permissions import GROUP_ADMIN, ROLES_ADMIN
+from tutti.permissions import GROUP_ADMIN, LOG_READ, ROLES_ADMIN
 from tutti.ratelimit import client_address, enforce
 from tutti.shared_state import SharedState
 
@@ -223,7 +223,7 @@ def load_group_context(
         and request.method not in SAFE_METHODS
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, READ_ONLY_MESSAGE)
-    set_actor(db, user)
+    set_actor(db, user, group)
     if user.is_admin:
         # The admin of the instance holds every permission in every group
         granted = all_permission_keys()
@@ -566,6 +566,8 @@ class RequireRight(RequirePermission):
 
 GroupAdminAccess = Annotated[GroupContext, Depends(RequirePermission(GROUP_ADMIN))]
 RolesAdminAccess = Annotated[GroupContext, Depends(RequirePermission(ROLES_ADMIN))]
+# The changes of all modules in one list (#1458)
+ChangeLogAccess = Annotated[GroupContext, Depends(RequirePermission(LOG_READ))]
 AdminUser = Annotated[User, Depends(require_admin)]
 
 
@@ -838,4 +840,5 @@ class RequireApiRight(RequireApiPermission):
 
 
 ApiRolesAdminAccess = Annotated[GroupContext, Depends(RequireApiPermission(ROLES_ADMIN))]
+ApiChangeLogAccess = Annotated[GroupContext, Depends(RequireApiPermission(LOG_READ))]
 ApiGroupAdminAccess = Annotated[GroupContext, Depends(RequireApiPermission(GROUP_ADMIN))]

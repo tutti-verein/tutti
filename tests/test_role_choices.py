@@ -100,7 +100,7 @@ def test_summary_names_areas_with_all_or_a_count(db_session: Session) -> None:
     partly = role_summary(group, ["gruppe.verwalten", "noten.lesen", "noten.schreiben"])
 
     assert everything == "Gruppe: alle · Noten: alle"
-    assert partly == "Gruppe: 1 von 2 · Noten: 2 von 3"
+    assert partly == "Gruppe: 1 von 3 · Noten: 2 von 3"
 
 
 def test_summary_counts_only_enabled_modules(db_session: Session) -> None:

@@ -256,6 +256,9 @@ msgstr[1] "%(num)s people above the maximum"
 msgid "Diese Ämter haben mehr Personen als Plätze (überbesetzt)."
 msgstr "These offices have more people than places (overstaffed)."
 
+msgid "Diese Personen haben einen Platz ohne Amt. Sie zählen nicht zum Ausschuss, also weder für die Teilnahmeliste noch für die Beschlussfähigkeit."
+msgstr "These people have a seat without an office. They do not count as members of the committee, neither for the attendance list nor for the quorum."
+
 msgid "Zu den Wahlen"
 msgstr "To the elections"
 

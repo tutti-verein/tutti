@@ -28,6 +28,7 @@ from tutti.db import DbSession
 from tutti.filestore import content_disposition, file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.history.actor import set_actor
 from tutti.i18n import _
 from tutti.links.qr import qr_svg
 from tutti.models import (
@@ -345,6 +346,8 @@ def claim_route(request: Request, user: CurrentUser, db: DbSession, token: str) 
     :raises HTTPException: 404 for any token that does not work, 429 when tried too fast.
     """
     enforce(request, "links", str(user.id))
+    # No group context sets it here; the history of the record names who used the link (#1458)
+    set_actor(db, user)
     link, person = open_claim(db, token)
     try:
         # A read-only club takes nobody in; the text names nobody

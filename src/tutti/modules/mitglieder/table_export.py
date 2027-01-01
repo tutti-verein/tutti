@@ -4,19 +4,21 @@
 Tables ``register_values`` (the value lists of the club), ``register_people`` (the master sheets),
 ``register_contacts``, ``register_status_periods``, ``register_area_periods``,
 ``register_function_periods``, ``register_instruments``, ``register_access_links`` (#713),
-``register_consents`` and ``register_change_notices`` (#715), ``register_fields`` (the custom
-fields of the club, #716) and the values of the custom fields in ``register_field_values`` (fields
+``register_consents`` and ``register_change_notices`` (#715), ``register_fields`` (the custom fields
+of the club, #716) and the values of the custom fields in ``register_field_values`` (fields
 everybody who reads the card index sees) and ``register_field_values_restricted`` (fields with the
 visibility ``bearbeiten``, only in the export of a reader with the right to edit members) and
 ``register_relations`` (the relations between people, #716), ``register_honours`` (the catalogue of
-honours of the club), ``register_person_honours`` (planned and awarded honours of the people,
-#717), ``register_qualifications`` (badges, courses and cards with their days) and
-``register_teachers`` (what is kept about teachers, #718), ``register_fee_kinds``,
-``register_person_fees``, ``register_bank_accounts`` (#719), ``register_fee_runs``,
-``register_fee_charges``, ``register_fee_debits`` and ``register_fee_debit_charges`` (#720), the
-last ones for readers with the right to the fees. Each schema is a constant,
-``register_tables`` fills them with rows; ``docs/export.md`` documents every column
-(``tests/test_export_docs.py``).
+honours of the club) with ``register_honour_conditions`` and ``register_honour_offices`` (what an
+honour with several conditions asks for, #1441), ``register_own_lists`` with
+``register_own_list_columns`` (the lists the club made itself, without people, #1439),
+``register_person_honours`` (planned and awarded honours of the people, #717),
+``register_qualifications`` (badges, courses and cards with their days) and ``register_teachers``
+(what is kept about teachers, #718), ``register_fee_kinds``, ``register_person_fees``,
+``register_bank_accounts`` (#719), ``register_fee_runs``, ``register_fee_charges``,
+``register_fee_debits`` and ``register_fee_debit_charges`` (#720), the
+last ones for readers with the right to the fees. Each schema is a constant, ``register_tables``
+fills them with rows; ``docs/export.md`` documents every column (``tests/test_export_docs.py``).
 
 The card index belongs to the club (the account), not to a group. The export of a group that has
 the module on therefore holds the whole card index of its account, every person and every value;
@@ -54,12 +56,13 @@ from tutti.groups.table_export import (
     ModuleTables,
     TableSchema,
 )
-from tutti.groups.table_helpers import enum_text, stored_file_path
+from tutti.groups.table_helpers import enum_text, json_text, stored_file_path
 from tutti.models import (
     FieldVisibility,
     Group,
     GroupRole,
     Instrument,
+    ListColumnKind,
     RegisterAccessLink,
     RegisterAreaPeriod,
     RegisterBankAccess,
@@ -83,6 +86,7 @@ from tutti.models import (
     RegisterImportMatch,
     RegisterInstrument,
     RegisterMandate,
+    RegisterOwnList,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -96,6 +100,7 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder.access import FEES, PROTOCOL, WRITE
 from tutti.modules.mitglieder.fee_entities import entity_names
+from tutti.modules.mitglieder.honours import chosen_functions
 
 _TEXT, _INT, _BOOL, _DATE, _DATETIME, _ID = (
     ColumnKind.TEXT,
@@ -114,6 +119,7 @@ REGISTER_VALUES_SCHEMA = TableSchema(
         ExportColumn("kind", "Liste", _TEXT),
         ExportColumn("name", "Name", _TEXT),
         ExportColumn("meaning", "Bedeutung", _TEXT),
+        ExportColumn("other_club", "Zeit in einem anderen Verein", _BOOL),
         ExportColumn("position", "Stelle", _INT),
         ExportColumn("group_id", "Gruppe (ID)", _ID),
         ExportColumn("group_name", "Gruppe", _TEXT),
@@ -325,6 +331,53 @@ REGISTER_FIELD_VALUES_RESTRICTED_SCHEMA = TableSchema(
     requires=WRITE,
 )
 
+REGISTER_OWN_LISTS_SCHEMA = TableSchema(
+    "register_own_lists",
+    "Eigene Listen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("description", "Beschreibung", _TEXT),
+        ExportColumn("query", "Suche", _TEXT),
+        ExportColumn("status_id", "Status (ID)", _ID),
+        ExportColumn("status_name", "Status", _TEXT),
+        ExportColumn("area_id", "Bereich (ID)", _ID),
+        ExportColumn("area_name", "Bereich", _TEXT),
+        ExportColumn("function_id", "Funktion (ID)", _ID),
+        ExportColumn("function_name", "Funktion", _TEXT),
+        ExportColumn("instrument_id", "Instrument (ID)", _ID),
+        ExportColumn("instrument_name", "Instrument", _TEXT),
+        ExportColumn("field_id", "Eigenes Feld (ID)", _ID),
+        ExportColumn("field_name", "Eigenes Feld", _TEXT),
+        ExportColumn("field_value", "Wert des Feldes", _TEXT, requires=WRITE),
+        ExportColumn("age_from", "Alter von", _INT),
+        ExportColumn("age_to", "Alter bis", _INT),
+        ExportColumn("birth_month", "Geburtsmonat", _INT),
+        ExportColumn("unguarded", "Minderjährige ohne Erziehungsberechtigte", _BOOL),
+        ExportColumn("incomplete", "Unvollständig", _TEXT),
+        ExportColumn("former", "Auch Ausgetretene", _BOOL),
+        ExportColumn("sort", "Sortierung", _TEXT),
+        ExportColumn("group_by", "Gruppierung", _TEXT),
+        ExportColumn("landscape", "Querformat", _BOOL),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+    ),
+)
+
+REGISTER_OWN_LIST_COLUMNS_SCHEMA = TableSchema(
+    "register_own_list_columns",
+    "Spalten eigener Listen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("list_id", "Liste (ID)", _ID),
+        ExportColumn("list_name", "Liste", _TEXT),
+        ExportColumn("position", "Stelle", _INT),
+        ExportColumn("kind", "Art", _TEXT),
+        ExportColumn("field_id", "Eigenes Feld (ID)", _ID),
+        ExportColumn("field_name", "Eigenes Feld", _TEXT),
+        ExportColumn("label", "Überschrift", _TEXT),
+    ),
+)
+
 REGISTER_RELATIONS_SCHEMA = TableSchema(
     "register_relations",
     "Beziehungen",
@@ -355,9 +408,35 @@ REGISTER_HONOURS_SCHEMA = TableSchema(
         ExportColumn("function_name", "Funktion", _TEXT),
         ExportColumn("min_active_years", "Mindestens aktive Jahre", _INT),
         ExportColumn("max_years_after_end", "Frist in Jahren", _INT),
+        ExportColumn("own_club_only", "Nur Zeit im eigenen Verein", _BOOL),
+        ExportColumn("grants_honorary", "Ist die Ehrenmitgliedschaft", _BOOL),
         ExportColumn("position", "Stelle", _INT),
         ExportColumn("archived", "Archiviert", _BOOL),
         ExportColumn("created_at", "Angelegt am", _DATETIME),
+    ),
+)
+
+REGISTER_HONOUR_CONDITIONS_SCHEMA = TableSchema(
+    "register_honour_conditions",
+    "Voraussetzungen der Ehrungen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("honour_id", "Ehrung (ID)", _ID),
+        ExportColumn("honour_name", "Ehrung", _TEXT),
+        ExportColumn("position", "Stelle", _INT),
+        ExportColumn("member_years", "Mitgliedsjahre", _INT),
+        ExportColumn("office_years", "Amtsjahre", _INT),
+    ),
+)
+
+REGISTER_HONOUR_OFFICES_SCHEMA = TableSchema(
+    "register_honour_offices",
+    "Funktionen der Ehrungen",
+    (
+        ExportColumn("honour_id", "Ehrung (ID)", _ID),
+        ExportColumn("honour_name", "Ehrung", _TEXT),
+        ExportColumn("function_id", "Funktion (ID)", _ID),
+        ExportColumn("function_name", "Funktion", _TEXT),
     ),
 )
 
@@ -533,6 +612,7 @@ REGISTER_SETTINGS_SCHEMA = TableSchema(
         ExportColumn("iban_hint", "IBAN des Vereins (verkürzt)", _TEXT),
         ExportColumn("account_holder", "Kontoinhaber", _TEXT),
         ExportColumn("honorary_exempt", "Ehrenmitglieder beitragsfrei", _BOOL),
+        ExportColumn("joining_form", "Eigene Texte der Beitrittserklärung (JSON)", _TEXT),
     ),
     requires=FEES,
 )
@@ -548,6 +628,7 @@ REGISTER_CREDITORS_SCHEMA = TableSchema(
         ExportColumn("iban_hint", "IBAN des Rechtsträgers (verkürzt)", _TEXT),
         ExportColumn("account_holder", "Kontoinhaber", _TEXT),
         ExportColumn("honorary_exempt", "Ehrenmitglieder beitragsfrei", _BOOL),
+        ExportColumn("joining_form", "Eigene Texte der Beitrittserklärung (JSON)", _TEXT),
     ),
     requires=FEES,
 )
@@ -680,6 +761,17 @@ REGISTER_RETENTION_SCHEMA = TableSchema(
     ),
 )
 
+REGISTER_HONOUR_SETTINGS_SCHEMA = TableSchema(
+    "register_honour_settings",
+    "Regeln für alle Ehrungen",
+    (
+        ExportColumn("active_covers_supporting", "Aktive Ehrung ersetzt fördernde Stufen", _BOOL),
+        ExportColumn(
+            "honorary_ends_club_honours", "Ehrenmitglieder ohne weitere Vereinsehrungen", _BOOL
+        ),
+    ),
+)
+
 REGISTER_IMPORT_MATCHES_SCHEMA = TableSchema(
     "register_import_matches",
     "Zuordnungen des Imports",
@@ -707,8 +799,12 @@ TABLE_SCHEMAS = (
     REGISTER_FIELDS_SCHEMA,
     REGISTER_FIELD_VALUES_SCHEMA,
     REGISTER_FIELD_VALUES_RESTRICTED_SCHEMA,
+    REGISTER_OWN_LISTS_SCHEMA,
+    REGISTER_OWN_LIST_COLUMNS_SCHEMA,
     REGISTER_RELATIONS_SCHEMA,
     REGISTER_HONOURS_SCHEMA,
+    REGISTER_HONOUR_CONDITIONS_SCHEMA,
+    REGISTER_HONOUR_OFFICES_SCHEMA,
     REGISTER_PERSON_HONOURS_SCHEMA,
     REGISTER_QUALIFICATIONS_SCHEMA,
     REGISTER_TEACHERS_SCHEMA,
@@ -725,6 +821,7 @@ TABLE_SCHEMAS = (
     REGISTER_FEE_DEBITS_SCHEMA,
     REGISTER_FEE_DEBIT_CHARGES_SCHEMA,
     REGISTER_RETENTION_SCHEMA,
+    REGISTER_HONOUR_SETTINGS_SCHEMA,
     REGISTER_BANK_ACCESS_SCHEMA,
     REGISTER_IMPORT_MATCHES_SCHEMA,
 )
@@ -926,7 +1023,13 @@ def _fee_run_tables(
             person_name=person_name,
             legal_entity=legal_entity,
         ),
-        rows(creditor, REGISTER_CREDITORS_SCHEMA, creditor.books_id, legal_entity=legal_entity),
+        rows(
+            creditor,
+            REGISTER_CREDITORS_SCHEMA,
+            creditor.books_id,
+            legal_entity=legal_entity,
+            joining_form=lambda row: json_text(row.joining_form),
+        ),
         rows(
             run,
             REGISTER_FEE_RUNS_SCHEMA,
@@ -1136,6 +1239,21 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
         .order_by(RegisterField.position, RegisterField.name, RegisterField.id)
     ).all()
     field_by_id = {f.id: f for f in field_rows}
+    own_lists = db.scalars(
+        select(RegisterOwnList)
+        .where(RegisterOwnList.account_id == account_id)
+        .order_by(RegisterOwnList.name, RegisterOwnList.id)
+    ).all()
+    list_instruments = {each.instrument_id for each in own_lists if each.instrument_id}
+    instrument_names = (
+        dict(
+            db.execute(
+                select(Instrument.id, Instrument.name).where(Instrument.id.in_(list_instruments))
+            ).all()
+        )
+        if list_instruments
+        else {}
+    )
     field_values = db.scalars(
         select(RegisterFieldValue)
         .where(RegisterFieldValue.field_id.in_(field_by_id))
@@ -1173,6 +1291,7 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "kind": enum_text(v.kind),
                         "name": v.name,
                         "meaning": enum_text(v.meaning),
+                        "other_club": v.other_club,
                         "position": v.position,
                         "group_id": v.group_id,
                         "group_name": group_names.get(v.group_id, ""),
@@ -1340,6 +1459,59 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                 REGISTER_FIELD_VALUES_RESTRICTED_SCHEMA, field_value_rows(True)
             ),
             ExportTable.from_schema(
+                REGISTER_OWN_LISTS_SCHEMA,
+                [
+                    {
+                        "id": o.id,
+                        "name": o.name,
+                        "description": o.description,
+                        "query": o.query,
+                        # The noted name of a value that is gone
+                        "status_id": o.status_id,
+                        "status_name": kind_names.get(o.status_id, o.status_name),
+                        "area_id": o.area_id,
+                        "area_name": kind_names.get(o.area_id, o.area_name),
+                        "function_id": o.function_id,
+                        "function_name": kind_names.get(o.function_id, o.function_name),
+                        "instrument_id": o.instrument_id,
+                        "instrument_name": instrument_names.get(o.instrument_id, o.instrument_name),
+                        "field_id": o.field_id,
+                        "field_name": field_by_id[o.field_id].name if o.field_id else o.field_name,
+                        "field_value": o.field_value,
+                        "age_from": o.age_from,
+                        "age_to": o.age_to,
+                        "birth_month": o.birth_month,
+                        "unguarded": o.unguarded,
+                        "incomplete": o.incomplete,
+                        "former": o.former,
+                        "sort": o.sort,
+                        "group_by": enum_text(o.group_by),
+                        "landscape": o.landscape,
+                        "created_at": o.created_at,
+                    }
+                    for o in own_lists
+                ],
+            ),
+            ExportTable.from_schema(
+                REGISTER_OWN_LIST_COLUMNS_SCHEMA,
+                [
+                    {
+                        "id": c.id,
+                        "list_id": o.id,
+                        "list_name": o.name,
+                        "position": c.position,
+                        "kind": enum_text(c.kind),
+                        "field_id": c.field_id,
+                        "field_name": field_by_id[c.field_id].name
+                        if c.field_id
+                        else (c.label if c.kind == ListColumnKind.FIELD else ""),
+                        "label": c.label if c.kind == ListColumnKind.BLANK else "",
+                    }
+                    for o in own_lists
+                    for c in o.columns
+                ],
+            ),
+            ExportTable.from_schema(
                 REGISTER_RELATIONS_SCHEMA,
                 [
                     {
@@ -1370,11 +1542,41 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "function_name": values.get(h.function_value_id, ""),
                         "min_active_years": h.min_active_years,
                         "max_years_after_end": h.max_years_after_end,
+                        "own_club_only": h.own_club_only,
+                        "grants_honorary": h.grants_honorary,
                         "position": h.position,
                         "archived": h.archived,
                         "created_at": h.created_at,
                     }
                     for h in honours
+                ],
+            ),
+            ExportTable.from_schema(
+                REGISTER_HONOUR_CONDITIONS_SCHEMA,
+                [
+                    {
+                        "id": condition.id,
+                        "honour_id": h.id,
+                        "honour_name": h.name,
+                        "position": condition.position,
+                        "member_years": condition.member_years,
+                        "office_years": condition.office_years,
+                    }
+                    for h in honours
+                    for condition in h.conditions
+                ],
+            ),
+            ExportTable.from_schema(
+                REGISTER_HONOUR_OFFICES_SCHEMA,
+                [
+                    {
+                        "honour_id": h.id,
+                        "honour_name": h.name,
+                        "function_id": value_id,
+                        "function_name": values.get(value_id, ""),
+                    }
+                    for h in honours
+                    for value_id in sorted(chosen_functions(h), key=str)
                 ],
             ),
             ExportTable.from_schema(
@@ -1515,6 +1717,7 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "iban_hint": register_settings.iban_hint,
                         "account_holder": register_settings.account_holder,
                         "honorary_exempt": register_settings.honorary_exempt,
+                        "joining_form": json_text(register_settings.joining_form),
                     }
                 ]
                 if register_settings
@@ -1522,6 +1725,7 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                     register_settings.creditor_id
                     or register_settings.iban_token
                     or register_settings.honorary_exempt
+                    or register_settings.joining_form
                 )
                 else [],
             ),
@@ -1561,6 +1765,17 @@ def register_tables(db: Session, group: Group) -> ModuleTables:
                         "left_months": register_settings.retention_left_months,
                         "deceased_months": register_settings.retention_deceased_months,
                         "keep_chronicle": register_settings.keep_chronicle,
+                    }
+                ]
+                if register_settings
+                else [],
+            ),
+            ExportTable.from_schema(
+                REGISTER_HONOUR_SETTINGS_SCHEMA,
+                [
+                    {
+                        "active_covers_supporting": register_settings.active_covers_supporting,
+                        "honorary_ends_club_honours": register_settings.honorary_ends_club_honours,
                     }
                 ]
                 if register_settings

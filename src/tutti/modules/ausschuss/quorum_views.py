@@ -2,7 +2,7 @@
 """Data for the pages that show the rules of procedure and the quorum of a meeting (#754).
 
 ``quorum_routes`` keeps the routes and forms, this file collects what the templates show: the
-labels of majorities and signature lines, the share choices of the form of a template, the
+labels of majorities and signature lines, the share choices of the form of the rules, the
 header "beschlussfähig, 7 von 12" with the suggestion for the chair, and the proposal for the
 result of a vote. Open meetings count live (``quorum.quorum_of``), closed ones read the quorum
 frozen in their snapshot, so the page shows what was true when the minutes were closed.
@@ -15,19 +15,22 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.models import (
     CommitteeMeeting,
+    CommitteeTemplate,
     DecisionResult,
     Majority,
     MeetingKind,
     MeetingStatus,
     QuorumMode,
 )
-from tutti.modules.ausschuss.access import WRITE
+from tutti.modules.ausschuss.access import TEMPLATES, WRITE
 from tutti.modules.ausschuss.common import LOCKED_STATUSES, person_label
 from tutti.modules.ausschuss.quorum import (
     ChairSuggestion,
     Quorum,
     decide,
     quorum_of,
+    rules_from_template,
+    rules_of,
     suggested_chair,
 )
 from tutti.parts import short_number
@@ -165,6 +168,41 @@ def quorum_view(
         chair_url=f"{base}/chair",
         return_to=return_to,
         assembly=assembling,
+    )
+
+
+@dataclass(frozen=True)
+class RulesView:
+    """What the dialog "Regeln" of a planned meeting shows besides the rules themselves (#1449).
+
+    :param share_choice: Entry of the share selection, see ``share_choice``.
+    :param template_name: Name of the template the meeting was made from, ``None`` without one or
+        when it was deleted.
+    :param differs: Whether that template has other rules than the meeting now.
+    """
+
+    share_choice: str
+    template_name: str | None
+    differs: bool
+
+
+def rules_view(db: Session, ctx: GroupContext, meeting: CommitteeMeeting) -> RulesView | None:
+    """Collects the dialog "Regeln" of a meeting.
+
+    :param db: Database session.
+    :param ctx: Group context of the reader.
+    :param meeting: The meeting.
+    :return: The view; ``None`` when the reader may not change the rules or the meeting is not
+        planned any more, then the page has no dialog.
+    """
+    if meeting.status != MeetingStatus.PLANNED or not ctx.can(TEMPLATES):
+        return None
+    template = db.get(CommitteeTemplate, meeting.template_id) if meeting.template_id else None
+    return RulesView(
+        share_choice=share_choice(meeting.quorum_numerator, meeting.quorum_denominator),
+        template_name=template.name if template else None,
+        differs=template is not None
+        and rules_from_template(meeting, template) != rules_of(meeting),
     )
 
 

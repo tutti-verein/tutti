@@ -27,6 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.account import Account
 from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.history import EventOrigin
 from tutti.models.instrument import Instrument
 from tutti.models.user import User
 from tutti.parts import describe
@@ -244,6 +245,8 @@ class RoleAuditEntry(Base):
     # What changed as language-neutral values (role names, permission keys), so the page can
     # show it in the language of the reader without parsing a text (#586)
     detail_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # Where the change was made, like the events of the history; empty for entries before #1458
+    origin: Mapped[EventOrigin | None] = mapped_column(string_enum(EventOrigin))
 
 
 # Roles a membership holds; the permissions of all of them add up. ``source`` is part of the row,

@@ -1,0 +1,349 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": letters and letter templates (#1433).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Schreiben"
+msgstr "Letters"
+
+msgid "Briefvorlagen"
+msgstr "Letter templates"
+
+msgid "Ausschuss: Geburtstage, Protokolle, Themen und Schreiben"
+msgstr "Committee: birthdays, minutes, topics and letters"
+
+msgid "Sie sind mit keiner Person verknüpft. Bitte dort nach dem Namen suchen."
+msgstr "They are not linked to a person. Please search for the name there."
+
+msgid "Betreff"
+msgstr "Subject"
+
+msgid "Unterzeichnet von"
+msgstr "Signed by"
+
+msgid "Text geändert"
+msgstr "Text changed"
+
+msgid "Empfänger geändert"
+msgstr "Recipients changed"
+
+msgid "Projekt geändert"
+msgstr "Project changed"
+
+msgid "Als verschickt markiert"
+msgstr "Marked as sent"
+
+msgid "Sehr geehrte Damen und Herren,"
+msgstr "Dear Sir or Madam,"
+
+msgid "Diese Vorlage gibt es nicht."
+msgstr "This template does not exist."
+
+msgid "Bitte das Datum angeben."
+msgstr "Please enter the date."
+
+msgid "Schreiben gespeichert."
+msgstr "Letter saved."
+
+msgid "Als verschickt markiert, das PDF ist abgelegt."
+msgstr "Marked as sent, the PDF is filed."
+
+msgid "Kopie angelegt, du bearbeitest jetzt den neuen Entwurf."
+msgstr "Copy created, you are now editing the new draft."
+
+msgid "Schreiben gelöscht."
+msgstr "Letter deleted."
+
+msgid "Empfänger hinzugefügt."
+msgstr "Recipient added."
+
+msgid "Bitte mindestens einen Eintrag wählen."
+msgstr "Please choose at least one entry."
+
+msgid "Empfänger geändert."
+msgstr "Recipient changed."
+
+msgid "Empfänger entfernt."
+msgstr "Recipient removed."
+
+msgid "Die Anrede"
+msgstr "The salutation"
+
+msgid "Mehr als {limit} Einträge gehen nicht."
+msgstr "More than {limit} entries are not possible."
+
+msgid "Der Betreff"
+msgstr "The subject"
+
+msgid "Der Gruß"
+msgstr "The closing"
+
+msgid "Der Absender"
+msgstr "The sender"
+
+msgid "Die Fußzeile"
+msgstr "The footer"
+
+msgid "Jede der höchstens {columns} Spalten der Fußzeile hat Platz für {lines} Zeilen. Eine Leerzeile beginnt die nächste Spalte."
+msgstr "Each of the at most {columns} columns of the footer has room for {lines} lines. A blank line starts the next column."
+
+msgid "Vorlage angelegt."
+msgstr "Template created."
+
+msgid "Absender und Fußzeile gespeichert."
+msgstr "Sender and footer saved."
+
+msgid "Vorlage gelöscht."
+msgstr "Template deleted."
+
+msgid "Tag der Veranstaltung"
+msgstr "Day of the event"
+
+msgid "Uhrzeit, von Hand einzutragen"
+msgstr "Time, to be filled in by hand"
+
+msgid "Name des Empfängers"
+msgstr "Name of the recipient"
+
+msgid "Ansprechperson des Empfängers"
+msgstr "Contact person of the recipient"
+
+msgid "Briefvorlage {name}"
+msgstr "Letter template {name}"
+
+msgid "Schreiben {name}"
+msgstr "Letter {name}"
+
+msgid "Schreiben {name} ist wieder ein Entwurf: Sein PDF fehlt im Archiv."
+msgstr "The letter {name} is a draft again: its PDF is missing in the archive."
+
+msgid "{placeholder} bei {name}"
+msgstr "{placeholder} for {name}"
+
+msgid "Das Schreiben ist als verschickt markiert und kann nicht mehr geändert werden. Eine Kopie davon lässt sich weiter bearbeiten."
+msgstr "The letter is marked as sent and can no longer be changed. A copy of it can still be edited."
+
+msgid "Mit freundlichen Grüßen"
+msgstr "Kind regards"
+
+msgid "Ein Schreiben geht an höchstens {limit} Empfänger."
+msgstr "A letter goes to at most {limit} recipients."
+
+msgid "Diesen Eintrag gibt es im Adressbuch nicht."
+msgstr "This entry does not exist in the address book."
+
+msgid "„{name}“ steht schon in der Liste."
+msgstr "“{name}” is already in the list."
+
+msgid "Diesen Empfänger hat das Schreiben nicht."
+msgstr "The letter does not have this recipient."
+
+msgid "Die Schreiben an alle Empfänger haben zusammen mehr als {limit} Seiten. Kürze den Text oder teile die Empfänger auf zwei Schreiben auf."
+msgstr "The letters to all recipients have more than {limit} pages together. Shorten the text or split the recipients into two letters."
+
+msgid "Das Schreiben hat noch keinen Text."
+msgstr "The letter has no text yet."
+
+msgid "Im Schreiben stehen noch Platzhalter ohne Wert: {names}"
+msgstr "The letter still has placeholders without a value: {names}"
+
+msgid "Adressbuch"
+msgstr "Address book"
+
+msgid "Ansprechperson"
+msgstr "Contact person"
+
+msgid "Platzhalter im Text"
+msgstr "Placeholders in the text"
+
+msgid "Tutti ersetzt diese Wörter in geschweiften Klammern. Name, Tag und Ort kommen aus dem Projekt, der Verein und die Ansprechperson aus jedem Empfänger."
+msgstr "Tutti replaces these words in curly brackets. Name, day and place come from the project, the club and the contact person from each recipient."
+
+msgid "Das Adressbuch ist noch leer."
+msgstr "The address book is still empty."
+
+msgid "Als verschickt markieren? Das PDF wird abgelegt, und das Schreiben lässt sich danach nicht mehr ändern."
+msgstr "Mark as sent? The PDF is filed, and the letter can no longer be changed after that."
+
+msgid "Als verschickt markieren"
+msgstr "Mark as sent"
+
+msgid "Die Änderung gilt nur für dieses Schreiben. Spätere Änderungen im Adressbuch kommen danach nicht mehr hier an."
+msgstr "The change only applies to this letter. Later changes in the address book will no longer arrive here."
+
+msgid "Auch ins Adressbuch aufnehmen"
+msgstr "Also add to the address book"
+
+msgid "PDF ist bereit, noch einmal tippen"
+msgstr "PDF is ready, tap once more"
+
+msgid "Teilen ging nicht. Lade das PDF herunter und hänge es selbst an."
+msgstr "Sharing did not work. Download the PDF and attach it yourself."
+
+msgid "Teilen"
+msgstr "Share"
+
+msgid "Im Adressbuch steht niemand, der noch fehlt."
+msgstr "Nobody in the address book is still missing."
+
+msgid "Zum Adressbuch"
+msgstr "To the address book"
+
+msgid "Verschickt am %(day)s"
+msgstr "Sent on %(day)s"
+
+msgid "Text bearbeiten"
+msgstr "Edit text"
+
+msgid "Im Schreiben stehen noch Platzhalter ohne Wert: %(names)s. Ergänze sie im Text oder beim Empfänger."
+msgstr "The letter still has placeholders without a value: %(names)s. Add them in the text or at the recipient."
+
+msgid "Empfänger eintragen"
+msgstr "Enter recipient"
+
+msgid "Aus dem Adressbuch"
+msgstr "From the address book"
+
+msgid "Ohne Anschrift"
+msgstr "Without an address"
+
+msgid "Empfänger ändern"
+msgstr "Edit recipient"
+
+msgid "%(name)s aus dem Schreiben nehmen"
+msgstr "Remove %(name)s from the letter"
+
+msgid "Jeder Empfänger bekommt ein eigenes Schreiben mit Anschrift und Anrede. „PDF ansehen“ oben enthält alle hintereinander, zum Drucken."
+msgstr "Every recipient gets a letter of their own with address and salutation. “View PDF” above contains all of them in a row, for printing."
+
+msgid "Tutti verschickt nichts selbst: „E-Mail“ öffnet eine neue Nachricht in deinem Mailprogramm, das PDF hängst du an."
+msgstr "Tutti sends nothing itself: “Email” opens a new message in your mail program, you attach the PDF."
+
+msgid "Tutti verschickt nichts selbst."
+msgstr "Tutti sends nothing itself."
+
+msgid "Ohne Empfänger ist es ein Blatt ohne Anschrift, zum Beispiel für einen Aushang."
+msgstr "Without a recipient it is a sheet without an address, for example for a notice board."
+
+msgid "Noch kein Text."
+msgstr "No text yet."
+
+msgid "Schreiben „%(name)s“ mit dem abgelegten PDF wirklich löschen?"
+msgstr "Really delete the letter “%(name)s” with the filed PDF?"
+
+msgid "Entwurf „%(name)s“ wirklich löschen?"
+msgstr "Really delete the draft “%(name)s”?"
+
+msgid "Zum Schreiben"
+msgstr "To the letter"
+
+msgid "Logo, Farben und Schrift kommen aus dem Design der Gruppe. Empfänger wählst du auf der nächsten Seite."
+msgstr "Logo, colours and font come from the design of the group. You choose the recipients on the next page."
+
+msgid "z. B. Liebe Musikfreunde,"
+msgstr "e.g. Dear friends of music,"
+
+msgid "Gilt für Empfänger ohne eigene Anrede. Leer lautet sie „Sehr geehrte Damen und Herren,“."
+msgstr "Applies to recipients without a salutation of their own. Left empty it reads “Dear Sir or Madam,”."
+
+msgid "Eine Leerzeile beginnt einen Absatz, **so** wird fett, „- “ am Zeilenanfang macht eine Aufzählung."
+msgstr "A blank line starts a paragraph, **this** turns bold, “- ” at the start of a line makes a list."
+
+msgid "Grußformel"
+msgstr "Closing"
+
+msgid "Datum und Unterschrift"
+msgstr "Date and signature"
+
+msgid "z. B. Schriftführung"
+msgstr "e.g. Secretary"
+
+msgid "Beim Speichern füllt das Projekt die Platzhalter {projekt}, {tag} und {ort}."
+msgstr "When you save, the project fills the placeholders {projekt}, {tag} and {ort}."
+
+msgid "z. B. Einladung zum {projekt}"
+msgstr "e.g. Invitation to {projekt}"
+
+msgid "Texte, mit denen ein Schreiben des Ausschusses beginnt, dazu Absender und Fußzeile für alle Schreiben."
+msgstr "Texts a letter of the committee starts with, and sender and footer for all letters."
+
+msgid "Absender und Fußzeile"
+msgstr "Sender and footer"
+
+msgid "Vorlage ändern"
+msgstr "Edit template"
+
+msgid "Vorlage „%(name)s“ wirklich löschen? Schreiben daraus bleiben unverändert."
+msgstr "Really delete the template “%(name)s”? Letters written from it stay unchanged."
+
+msgid "Lege zum Beispiel eine Einladung an, die Name, Tag und Ort aus dem Projekt übernimmt."
+msgstr "Create for example an invitation that takes name, day and place from the project."
+
+msgid "Musikverein, Straße, PLZ Ort"
+msgstr "Music club, street, postcode town"
+
+msgid "Steht klein über der Anschrift, damit sie im Fenster des Umschlags zu lesen ist."
+msgstr "Printed small above the address so that it shows in the window of the envelope."
+
+msgid "Zum Beispiel Vorstand, Bankverbindung und Vereinsregister. Eine Leerzeile beginnt die nächste von höchstens drei Spalten."
+msgstr "For example board, bank details and register of associations. A blank line starts the next of at most three columns."
+
+msgid "Vorlagen, Absender und Fußzeile pflegst du in der Verwaltung unter „Briefvorlagen“."
+msgstr "You maintain templates, sender and footer in the administration under “Letter templates”."
+
+msgid "Vorlagen, Absender und Fußzeile stehen in der Verwaltung unter „Briefvorlagen“."
+msgstr "Templates, sender and footer are in the administration under “Letter templates”."
+
+msgid "Name, Tag und Ort des Projekts kommen in den Text der Vorlage, und das Schreiben ist beim Projekt zu finden."
+msgstr "Name, day and place of the project go into the text of the template, and the letter can be found at the project."
+
+msgid "Leer gilt der Betreff der Vorlage."
+msgstr "Left empty, the subject of the template applies."
+
+msgid "Weiter zum Text"
+msgstr "Continue to the text"
+
+msgid "Datum: %(day)s"
+msgstr "Date: %(day)s"
+
+msgid "und %(num)s weiteren Empfänger"
+msgid_plural "und %(num)s weitere Empfänger"
+msgstr[0] "and %(num)s more recipient"
+msgstr[1] "and %(num)s more recipients"
+
+msgid "Ohne Empfänger"
+msgstr "Without a recipient"
+
+msgid "Verschickt"
+msgstr "Sent"
+
+msgid "Neues Schreiben"
+msgstr "New letter"
+
+msgid "Betreff, Text oder Empfänger"
+msgstr "Subject, text or recipient"
+
+msgid "Alle Projekte"
+msgstr "All projects"
+
+msgid "Kein Schreiben gefunden."
+msgstr "No letter found."
+
+msgid "Noch keine Schreiben."
+msgstr "No letters yet."
+
+msgid "Schreibe zum Beispiel eine Einladung an befreundete Vereine. Das verschickte PDF bleibt hier abgelegt."
+msgstr "Write for example an invitation to friendly clubs. The PDF that was sent stays filed here."
+
+msgid "Schreiben des Ausschusses"
+msgstr "Letters of the committee"
+
+msgid "Einladungen und Briefe im Design des Vereins."
+msgstr "Invitations and letters in the design of the club."
+
+msgid "Ausschuss: Schreiben"
+msgstr "Committee: letters"

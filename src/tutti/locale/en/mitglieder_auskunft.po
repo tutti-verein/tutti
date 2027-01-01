@@ -10,9 +10,6 @@ msgstr ""
 msgid "Dir fehlt das Recht dafür. Ob es solche Daten gibt, ist nicht geprüft."
 msgstr "You do not have the permission for this. Whether there are such data was not checked."
 
-msgid "Ausschuss: Geburtstage, Protokolle und Themen"
-msgstr "Committee: birthdays, minutes and topics"
-
 msgid "Ausschuss: Protokolle und Themen"
 msgstr "Committee: minutes and topics"
 

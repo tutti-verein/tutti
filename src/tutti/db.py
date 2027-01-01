@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import ObjectDeletedError
 
 from tutti.config import Settings, get_settings
+from tutti.history.actor import note_origin
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,7 @@ def get_db(request: Request) -> Iterator[Session]:
     :return: Iterator yielding exactly one session.
     """
     with request.app.state.session_factory() as session:
+        note_origin(session, request)
         yield session
 
 

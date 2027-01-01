@@ -46,6 +46,7 @@ from tutti.project_links.kinds import (
     MilestoneEntry,
     NoteEntry,
     ProjectDiscussion,
+    ProjectLetter,
     ProjectLinkProvider,
     ProjectStand,
     TaskEntry,
@@ -370,3 +371,19 @@ def committee_places(
     if not discussions_visible(ctx):
         return None
     return committee_of(db, ctx, project)
+
+
+def committee_letters(
+    db: Session, ctx: GroupContext, project: PlanningProject
+) -> list[ProjectLetter] | None:
+    """Lists the letters of the committee for a project, for its documents (#1433).
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param project: The project, of the group.
+    :return: The letters, drafts first; ``None`` while the committee is off or the member may not
+        read it.
+    """
+    from tutti.project_links.service import letters_of
+
+    return letters_of(db, ctx, project.id)

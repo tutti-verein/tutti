@@ -2,14 +2,14 @@
 """The part "allgemein" of the table export: what the core stores about a group (#728).
 
 Tables ``group`` (settings and print design), ``members`` (memberships with the instruments they
-play), ``roles``, ``member_roles``, ``history`` (the protocol of all objects), ``loans`` (every loan
-of every module), ``loan_terms``, ``object_links`` (the codes of the printed QR labels),
-``value_lists`` (makers, models, locations, shops, circles), ``role_audit`` and ``slug_aliases``
-(former slugs of the group). Members appear by display name only, never with the subject or e-mail
-address of the identity provider, and no secret (share tokens, calendar tokens) is exported.
-Times are the local time of the instance. The modules describe their own parts through
-``ModuleSpec.table_export``; this one has no spec, ``build_archive`` calls ``core_tables``
-directly under the key ``CORE_KEY``.
+play), ``roles``, ``member_roles``, ``history`` (the protocol of all objects), ``loans`` (every
+loan of every module), ``loan_terms``, ``object_links`` (the codes of the printed QR labels),
+``value_lists`` (makers, models, locations, shops, circles), ``role_audit``, ``slug_aliases``
+(former slugs of the group) and ``addresses`` (the shared address book, #1435). Members appear by
+display name only, never with the subject or e-mail address of the identity provider, and no secret
+(share tokens, calendar tokens) is exported. Times are the local time of the instance. The modules
+describe their own parts through ``ModuleSpec.table_export``; this one has no spec,
+``build_archive`` calls ``core_tables`` directly under the key ``CORE_KEY``.
 """
 
 import json
@@ -28,6 +28,7 @@ from tutti.groups.table_export import (
 )
 from tutti.models import (
     AccountingBooks,
+    Address,
     Group,
     GroupRole,
     GroupSlugAlias,
@@ -135,6 +136,7 @@ HISTORY_SCHEMA = TableSchema(
         ExportColumn("user_name", "Benutzer", _TEXT),
         ExportColumn("data", "Einzelheiten (JSON)", _TEXT),
         ExportColumn("note", "Notiz", _TEXT),
+        ExportColumn("origin", "Herkunft", _TEXT),
     ),
 )
 
@@ -221,6 +223,7 @@ ROLE_AUDIT_SCHEMA = TableSchema(
         ExportColumn("subject", "Betrifft", _TEXT),
         ExportColumn("detail", "Einzelheiten (Text)", _TEXT),
         ExportColumn("detail_data", "Einzelheiten (JSON)", _TEXT),
+        ExportColumn("origin", "Herkunft", _TEXT),
     ),
 )
 
@@ -231,6 +234,22 @@ SLUG_ALIASES_SCHEMA = TableSchema(
         ExportColumn("id", "ID", _ID),
         ExportColumn("slug", "Früherer Kurzname", _TEXT),
         ExportColumn("created_at", "Angelegt am", _DATETIME),
+    ),
+)
+
+ADDRESSES_SCHEMA = TableSchema(
+    "addresses",
+    "Adressbuch",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("contact_person", "Ansprechperson", _TEXT),
+        ExportColumn("address", "Anschrift", _TEXT),
+        ExportColumn("email", "E-Mail", _TEXT),
+        ExportColumn("salutation", "Anrede", _TEXT),
+        ExportColumn("note", "Notiz", _TEXT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+        ExportColumn("updated_at", "Geändert am", _DATETIME),
     ),
 )
 
@@ -246,6 +265,7 @@ CORE_TABLE_SCHEMAS: tuple[TableSchema, ...] = (
     VALUE_LISTS_SCHEMA,
     ROLE_AUDIT_SCHEMA,
     SLUG_ALIASES_SCHEMA,
+    ADDRESSES_SCHEMA,
 )
 
 
@@ -330,6 +350,7 @@ def _history_rows(db: Session, group: Group) -> list[dict[str, Any]]:
             ObjectEvent.actor_name,
             ObjectEvent.data,
             ObjectEvent.note,
+            ObjectEvent.origin,
         )
         .where(ObjectEvent.group_id == group.id)
         .order_by(ObjectEvent.occurred_at, ObjectEvent.seq)
@@ -347,6 +368,7 @@ def _history_rows(db: Session, group: Group) -> list[dict[str, Any]]:
             "user_name": event.actor_name,
             "data": as_json(event.data),
             "note": event.note,
+            "origin": event.origin,
         }
         for event in events
     ]
@@ -439,11 +461,11 @@ def _loan_rows(db: Session, group: Group, memberships: list[Membership]) -> list
 
 
 def _small_tables(db: Session, group: Group) -> list[ExportTable]:
-    """Builds loan terms, short links, value lists, the role protocol and former slugs.
+    """Builds loan terms, short links, value lists, role protocol, former slugs and address book.
 
     :param db: Database session.
     :param group: The group.
-    :return: The five tables in the order of ``CORE_TABLE_SCHEMAS``.
+    :return: The six tables in the order of ``CORE_TABLE_SCHEMAS``.
     """
     terms = db.scalars(
         select(LoanTerms).where(LoanTerms.group_id == group.id).order_by(LoanTerms.scope)
@@ -465,6 +487,9 @@ def _small_tables(db: Session, group: Group) -> list[ExportTable]:
         select(GroupSlugAlias)
         .where(GroupSlugAlias.group_id == group.id)
         .order_by(GroupSlugAlias.created_at, GroupSlugAlias.slug)
+    )
+    book = db.scalars(
+        select(Address).where(Address.group_id == group.id).order_by(Address.name, Address.id)
     )
     return [
         ExportTable.from_schema(
@@ -521,6 +546,7 @@ def _small_tables(db: Session, group: Group) -> list[ExportTable]:
                     "subject": entry.subject,
                     "detail": entry.detail,
                     "detail_data": as_json(entry.detail_data),
+                    "origin": entry.origin,
                 }
                 for entry in audit
             ],
@@ -528,6 +554,10 @@ def _small_tables(db: Session, group: Group) -> list[ExportTable]:
         ExportTable.from_schema(
             SLUG_ALIASES_SCHEMA,
             [{"id": a.id, "slug": a.slug, "created_at": a.created_at} for a in aliases],
+        ),
+        ExportTable.from_schema(
+            ADDRESSES_SCHEMA,
+            [{each.key: getattr(a, each.key) for each in ADDRESSES_SCHEMA.columns} for a in book],
         ),
     ]
 

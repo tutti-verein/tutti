@@ -75,6 +75,7 @@ SMALL = SeedSize(
     items=20,
     repertoire=4,
     bookings=40,
+    changes=60,
 )
 
 
@@ -151,6 +152,7 @@ def test_seed_refuses_a_database_with_other_groups(db_session: Session, settings
 # past the timeout in the CI (#826).
 GROUP_SETTINGS_ONLY = {
     "bookings": 0,
+    "part_requests": 0,
     "setlists": 0,
     "setlist_templates": 0,
     "entries": 0,
@@ -182,6 +184,9 @@ GROUP_SETTINGS_ONLY = {
     "project_links": 0,
     "appointments": 0,
     "birthdays": 0,
+    "letters": 0,
+    "addresses": 0,
+    "changes": 0,
 }
 
 
@@ -1153,6 +1158,16 @@ def test_locustfile_committee_user_opens_appointments_and_birthdays() -> None:
     assert 'name=f"/g/[slug]/committee/{part}"' in text
     assert '("appointments", "birthdays")' in text
     assert 'name=f"/api/v1/g/[slug]/committee/{part}"' in text
+
+
+def test_locustfile_committee_user_opens_and_reads_the_letters() -> None:
+    """The committee user opens the letters and reads the lists and a PDF (#1433)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    for part in ("committee/letters", "addresses"):
+        assert f'name="/g/[slug]/{part}"' in text
+        assert f'name="/api/v1/g/[slug]/{part}"' in text
+    assert 'name="/api/v1/g/[slug]/committee/letters/[id]/pdf"' in text
 
 
 def test_locustfile_committee_user_keeps_the_minutes_of_the_running_meeting() -> None:

@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, Select, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, exists, func, or_, select, update
 from sqlalchemy.orm import Session, contains_eager
 
 from tutti.change_seq import lock_groups
@@ -25,6 +25,7 @@ from tutti.models import (
     Group,
     ImportJob,
     Loan,
+    PartRequest,
     Piece,
     ScoreSet,
     ScoreSetStatus,
@@ -489,6 +490,13 @@ def delete_score_set(db: Session, score_set: ScoreSet) -> None:
     :param score_set: Score set to delete, locked by ``_lock_for_deletion``.
     """
     piece = score_set.piece
+    # A request for a printed part keeps the title it was last shown with (#1467); the title is
+    # no change of the request, so its history says nothing of it
+    db.execute(
+        update(PartRequest)
+        .where(PartRequest.score_set_id == score_set.id)
+        .values(title=piece.title[:300])
+    )
     db.delete(score_set)
     db.flush()
 

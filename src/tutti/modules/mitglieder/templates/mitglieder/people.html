@@ -38,7 +38,6 @@
     <p>{{ _("Die Kartei des Vereins am Stichtag %(day)s", day=on|date_de) }}</p>
   </div>
   <div class="nw-actions">
-    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/lists"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Listen") }}</a>
     <a class="btn btn-outline-secondary" href="{{ base }}/sheets.pdf{{ '?' ~ request.url.query if request.url.query }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Stammblätter (PDF)") }}</a>
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/lineup"><i class="bi bi-music-note-list" aria-hidden="true"></i> {{ _("Besetzung") }}</a>
     {% if can_write %}

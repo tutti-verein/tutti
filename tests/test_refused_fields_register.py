@@ -293,6 +293,8 @@ def test_a_blank_note_and_a_wrong_photo_name_their_field(env: Env) -> None:
         ("birthdays?starts_on=0999-01-01", "starts_on"),
         ("birthdays?on=0999-01-01", "on"),
         ("anniversaries?on=0999-01-01", "on"),
+        ("round_birthdays?year=1899", "year"),
+        ("round_birthdays?on=0999-01-01", "on"),
     ],
 )
 def test_a_list_names_the_day_that_is_out_of_reach(env: Env, query: str, field: str) -> None:

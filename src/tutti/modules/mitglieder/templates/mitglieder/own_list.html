@@ -1,0 +1,49 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A list the club made itself, with the people of today (own_list_page in own_list_routes.py, #1439). Receives ``ctx``,
+   ``own`` (RegisterOwnList), ``table`` (lists.ListTable), ``filter_texts``, ``blocked`` (a filter is missing), ``can_write``, ``base`` (all lists) and
+   ``page`` (path of this one). ``table.missing`` tells what the list names and this reader does not get. #}
+{% extends "group_base.html" %}
+{% set page_title = own.name %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Alle Listen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ own.name }}</h1>
+    {% if own.description %}<p>{{ own.description }}</p>{% endif %}
+    <p>{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", table.rows|length) }}{% for text in filter_texts %} · {{ text }}{% endfor %}</p>
+  </div>
+  <div class="nw-actions">
+    {% if can_write %}<a class="btn btn-outline-secondary" href="{{ page }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ page }}.csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> {{ _("CSV") }}</a>
+    <a class="btn btn-primary" href="{{ page }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+  </div>
+</div>
+{% if table.missing %}
+<div class="alert alert-warning" role="status">
+  {% for text in table.missing %}<p class="mb-1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ text }}</p>{% endfor %}
+</div>
+{% endif %}
+{% if table.rows %}
+{% include "mitglieder/_list_table.html" %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-inbox" aria-hidden="true"></i>
+  <strong>{{ _("Keine Einträge.") }}</strong>
+  <p>{% if blocked %}{{ _("Solange ein Filter fehlt, zeigt die Liste niemanden.") }}{% elif not table.columns %}{{ _("Von den gewählten Spalten ist keine übrig.") }}{% else %}{{ _("Zu diesen Filtern gibt es niemanden.") }}{% endif %}</p>
+</div>
+{% endif %}
+{% if table.note %}<p class="nw-muted mt-2">{{ table.note }}</p>{% endif %}
+{% if can_write %}
+<div class="nw-actions mt-4">
+  <form method="post" action="{{ page }}/copy">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-secondary"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Kopieren") }}</button>
+  </form>
+  <form method="post" action="{{ page }}/delete" data-confirm="{{ _("Liste „%(name)s“ wirklich löschen? Die Mitglieder bleiben.", name=own.name) }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

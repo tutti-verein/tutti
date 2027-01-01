@@ -21,6 +21,7 @@ from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, Overvi
 
 # Numbers every change of score sets and setlists for the offline sync, whatever writes them
 from tutti.modules.noten import sync  # noqa: F401
+from tutti.modules.noten.access import WRITE
 from tutti.modules.noten.accounting import SCORE_PURCHASES
 from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, columns_of
 from tutti.modules.noten.catalog.service import format_duration
@@ -29,6 +30,8 @@ from tutti.modules.noten.history import HISTORY_KIND
 from tutti.modules.noten.home import HOME_BLOCKS
 from tutti.modules.noten.links import LINK_KIND
 from tutti.modules.noten.loans import LEND, LOAN_KIND
+from tutti.modules.noten.part_requests.privacy import disclosure, with_requests
+from tutti.modules.noten.recorded import RECORDED, REQUEST_HISTORY_KIND, SETUP_HISTORY_KIND
 
 # Keeps alphabetical setlists sorted when a piece is renamed, whatever renames it
 from tutti.modules.noten.setlists import ordering  # noqa: F401
@@ -58,6 +61,7 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.noten.folder.routes import router as folder_router
     from tutti.modules.noten.forscore_sync.routes import router as forscore_sync_router
     from tutti.modules.noten.overview_routes import router as overview_router
+    from tutti.modules.noten.part_requests.routes import router as part_requests_router
     from tutti.modules.noten.scores.receipt_routes import router as receipt_router
     from tutti.modules.noten.scores.routes import router as scores_router
     from tutti.modules.noten.setlists.history_routes import router as setlist_history_router
@@ -84,6 +88,7 @@ def _load_routers() -> list[APIRouter]:
         setlist_copy_router,
         repertoire_router,
         folder_router,
+        part_requests_router,
         stock_import_router,
         forscore_sync_router,
         overview_router,
@@ -100,6 +105,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.noten.forscore_sync.api import router as forscore_sync_api_router
     from tutti.modules.noten.label_api import router as label_api_router
     from tutti.modules.noten.overview_api import router as overview_api_router
+    from tutti.modules.noten.part_requests.api import router as part_requests_api_router
     from tutti.modules.noten.records_api import router as records_api_router
     from tutti.modules.noten.stock_import.api import router as stock_import_api_router
     from tutti.modules.noten.sync.api import router as sync_api_router
@@ -111,6 +117,7 @@ def _load_api_routers() -> list[APIRouter]:
         api_router,
         records_api_router,
         folder_api_router,
+        part_requests_api_router,
         stock_import_api_router,
         forscore_sync_api_router,
         sync_api_router,
@@ -142,15 +149,16 @@ def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[Bac
 
 
 def _housekeeping(db: Session, settings: Settings) -> int:
-    """Deletes finished folder downloads whose file has left the cache (#408).
+    """Deletes old folder downloads (#408) and requests for printed parts done long ago (#1467).
 
     :param db: Database session.
     :param settings: Settings of the app, with S3 the copies in the bucket go as well.
-    :return: Number of jobs deleted.
+    :return: Number of rows deleted.
     """
     from tutti.modules.noten.folder.jobs import purge_old_exports
+    from tutti.modules.noten.part_requests.service import purge_finished
 
-    return purge_old_exports(db, settings)
+    return purge_old_exports(db, settings) + purge_finished(db)
 
 
 MODULE = ModuleSpec(
@@ -182,6 +190,15 @@ MODULE = ModuleSpec(
         # Folders of the current repertoire (#408), not "Mappen" so they are not mistaken for
         # "Meine Mappe"; their pages share the setlist routes
         NavEntry("repertoire", _l("Repertoire"), "journal-bookmark", "/repertoire"),
+        # What musicians still need on paper (#1467), the work of the Notenwart
+        NavEntry(
+            "part-requests",
+            _l("Fehlende Noten"),
+            "printer",
+            "/part-requests",
+            WRITE,
+            exact=True,
+        ),
         # The member's folder of the current setlist, listed in "Für mich" (#466)
         NavEntry(
             "folder",
@@ -190,6 +207,14 @@ MODULE = ModuleSpec(
             "/folder",
             mine=True,
             description=_l("Deine Stimmen für die aktuelle Setlist."),
+        ),
+        NavEntry(
+            "my-part-requests",
+            _l("Meine Notenanfragen"),
+            "file-earmark-music",
+            "/part-requests/mine",
+            mine=True,
+            description=_l("Noten, die du auf Papier brauchst, und wie weit sie sind."),
         ),
     ),
     nav_icon="file-music",
@@ -238,6 +263,15 @@ MODULE = ModuleSpec(
             area="music",
             key="incomplete-scores",
         ),
+        OverviewTile(
+            _l("Fehlende Noten"),
+            "/part-requests",
+            icon="printer",
+            description=_l("Welche Noten einzelne Musiker auf Papier brauchen."),
+            area="music",
+            key="part-requests",
+            permission=WRITE,
+        ),
     ),
     # Set up in the administration of the group (#466), next to the instruments of the core
     admin_nav=(
@@ -282,10 +316,17 @@ MODULE = ModuleSpec(
         "setlist_heading": heading_text,
     },
     suggest_fields=SUGGEST_FIELDS,
-    history_kinds=(HISTORY_KIND, SETLIST_HISTORY_KIND),
+    history_kinds=(
+        HISTORY_KIND,
+        SETLIST_HISTORY_KIND,
+        SETUP_HISTORY_KIND,
+        REQUEST_HISTORY_KIND,
+    ),
+    recorded=RECORDED,
     loan_kinds=(LOAN_KIND,),
-    # Names on the loans go when the card index erases the person (#1152)
-    erasure=loan_erasure((LOAN_KIND,)),
+    # Names on the loans and the requests for parts go when the card index erases the person (#1152)
+    erasure=with_requests(loan_erasure((LOAN_KIND,))),
+    disclosure=disclosure,
     link_kinds=(LINK_KIND,),
     # Projects of the organisation name the setlists of their concerts (#453)
     reference_kinds=(SETLIST_REFERENCE,),

@@ -134,13 +134,15 @@ def not_allowed() -> str:
 
 
 def parts_of_modules(db: Session, subject: Subject) -> list[Part]:
-    """Asks all modules for their part.
+    """Asks the shared address book and all modules for their part.
 
     :param db: Database session.
     :param subject: The person.
-    :return: The parts in registry order.
+    :return: The parts, the modules in registry order.
     """
-    # Imported here: the registry imports this file
+    # Imported here: both import this file
+    from tutti.address_book.disclosure import address_book_part
     from tutti.modules import MODULES
 
-    return [module.disclosure(db, subject) for module in MODULES if module.disclosure is not None]
+    parts = [module.disclosure(db, subject) for module in MODULES if module.disclosure is not None]
+    return [*parts, address_book_part(subject)]

@@ -30,6 +30,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -48,8 +49,8 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.base import Base, string_enum, utc_now
 from tutti.models.fee_books import OfBooks, books_key
@@ -121,6 +122,42 @@ class ChangeGroup(StrEnum):
     PHOTO = "photo"
 
 
+class ListColumnKind(StrEnum):
+    """What a column of a list the club made itself shows (#1439)."""
+
+    NUMBER = "number"
+    NAME = "name"
+    FIRST_NAME = "first_name"
+    LAST_NAME = "last_name"
+    STREET = "street"
+    POSTAL_CODE = "postal_code"
+    CITY = "city"
+    BIRTHDAY = "birthday"
+    AGE = "age"
+    MOBILE = "mobile"
+    PHONE = "phone"
+    EMAIL = "email"
+    STATUS = "status"
+    AREAS = "areas"
+    FUNCTIONS = "functions"
+    INSTRUMENTS = "instruments"
+    JOINED = "joined"
+    MEMBER_YEARS = "member_years"
+    # A custom field of the club, and an empty column to fill in by hand
+    FIELD = "field"
+    BLANK = "blank"
+
+
+class ListGrouping(StrEnum):
+    """By what the people of such a list are grouped (#1439)."""
+
+    AREA = "area"
+    STATUS = "status"
+    FUNCTION = "function"
+    INSTRUMENT = "instrument"
+    CITY = "city"
+
+
 class FieldKind(StrEnum):
     """Type of a custom field of the card index (#716); the value is stored as text and parsed."""
 
@@ -150,7 +187,8 @@ class HonourBasis(StrEnum):
     """What the years of an honour count (#717); ``none`` is an honour without a rule.
 
     ``supporting_years`` and ``total_years`` are the series for people who support the club and no
-    longer play (#1404).
+    longer play (#1404). ``conditions`` has several rules of which one is enough
+    (``RegisterHonourCondition``, #1441).
     """
 
     ACTIVE_YEARS = "active_years"
@@ -158,6 +196,7 @@ class HonourBasis(StrEnum):
     FUNCTION_YEARS = "function_years"
     SUPPORTING_YEARS = "supporting_years"
     TOTAL_YEARS = "total_years"
+    CONDITIONS = "conditions"
     NONE = "none"
 
 
@@ -198,6 +237,7 @@ class RegisterValue(Base):
             unique=True,
         ),
         CheckConstraint("meaning IS NULL OR kind = 'status'", name="meaning_of_status"),
+        CheckConstraint("NOT other_club OR kind = 'status'", name="other_club_of_status"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -207,6 +247,9 @@ class RegisterValue(Base):
     # Only for a status: what it means, ``None`` for a membership without a rule of its own. Every
     # rule goes by this, never by the name, which the club may change (#1066)
     meaning: Mapped[StatusMeaning | None] = mapped_column(string_enum(StatusMeaning))
+    # Only for a status: the time was spent in another club of the association. It counts for the
+    # honours like any other, except for one with ``RegisterHonour.own_club_only`` (#1440)
+    other_club: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Order inside the list of the kind; the first running status is the main status
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # Only for an area: the group whose members it stands for
@@ -651,11 +694,16 @@ class RegisterHonour(Base):
 
     The catalogue belongs to the club (account), like the value lists. ``basis`` says what the
     ``years`` count: the active years (status periods that count for the honours), the years of
-    membership (all status periods of a member), the years in a function (``function_value_id``,
-    all functions when empty), the years as a supporting member or active and supporting years
-    together (from ``min_active_years`` active ones on, #1404); ``none`` is an honour without a
-    rule that is only entered by hand and never falls due. With ``max_years_after_end`` it only
-    falls due so many years after the counted time ended. An archived honour stays on the people
+    membership (all status periods of a member), the years in one function
+    (``function_value_id``), in several ones together (``offices``, #1454) or in any (both empty),
+    the years as a supporting member or active and supporting years together (from
+    ``min_active_years`` active ones on, #1404); ``none`` is an honour without a rule that is only
+    entered by hand and never falls due. With ``max_years_after_end`` it only
+    falls due so many years after the counted time ended, and with ``own_club_only`` the time in
+    another club does not count (#1440). With the basis ``conditions`` the honour has no ``years``
+    of its own but ``conditions``, of which one is enough, and the functions whose years they count
+    (``offices``, #1441). ``grants_honorary`` marks the honorary membership: honorary members are
+    not suggested for it. An archived honour stays on the people
     who hold it but is no longer offered or computed. Rows are written through
     ``modules/mitglieder/honours.py``.
     """
@@ -670,7 +718,8 @@ class RegisterHonour(Base):
             unique=True,
         ),
         CheckConstraint(
-            "(basis = 'none' AND years IS NULL) OR (basis <> 'none' AND years > 0)",
+            "(basis IN ('none', 'conditions') AND years IS NULL) OR "
+            "(basis NOT IN ('none', 'conditions') AND years > 0)",
             name="rule",
         ),
         CheckConstraint(
@@ -678,8 +727,12 @@ class RegisterHonour(Base):
             name="min_active_years",
         ),
         CheckConstraint(
-            "max_years_after_end IS NULL OR (max_years_after_end > 0 AND basis <> 'none')",
+            "max_years_after_end IS NULL OR "
+            "(max_years_after_end > 0 AND basis NOT IN ('none', 'conditions'))",
             name="max_years_after_end",
+        ),
+        CheckConstraint(
+            "NOT own_club_only OR basis NOT IN ('none', 'function_years')", name="own_club_only"
         ),
     )
 
@@ -692,9 +745,11 @@ class RegisterHonour(Base):
     basis: Mapped[HonourBasis] = mapped_column(
         string_enum(HonourBasis), default=HonourBasis.NONE, server_default="none"
     )
-    # Years that must be reached; only with a rule (``basis`` other than ``none``)
+    # Years that must be reached; only with a rule that has one number of years (``basis`` neither
+    # ``none`` nor ``conditions``)
     years: Mapped[int | None] = mapped_column(Integer)
-    # Only for ``function_years``: the function whose years count, any function when empty
+    # Only for ``function_years``: the function whose years count when it is exactly one; several
+    # ones are in ``offices``. ``honours.chosen_functions`` reads both
     function_value_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("register_values.id", ondelete="SET NULL")
     )
@@ -702,9 +757,72 @@ class RegisterHonour(Base):
     min_active_years: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # How many years the end of the counted time may lie back, no limit when empty
     max_years_after_end: Mapped[int | None] = mapped_column(Integer)
+    # Leaves out the statuses with ``RegisterValue.other_club``; not for functions, nobody can tell
+    # which club they belong to
+    own_club_only: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # The honour is the honorary membership (#1441)
+    grants_honorary: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = _created_at()
+
+    # Every list of the catalogue shows both, so they are loaded with it
+    conditions: Mapped[list["RegisterHonourCondition"]] = relationship(
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="RegisterHonourCondition.position",
+        lazy="selectin",
+    )
+    offices: Mapped[list["RegisterHonourOffice"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, lazy="selectin"
+    )
+
+
+class RegisterHonourCondition(Base):
+    """One of the conditions of an honour with the basis ``conditions`` (#1441).
+
+    Asks for ``member_years`` of membership and for ``office_years`` in the functions of the honour
+    (``RegisterHonourOffice``), 0 for none. Somebody who meets one condition reaches the honour.
+    """
+
+    __tablename__ = "register_honour_conditions"
+    __table_args__ = (CheckConstraint("member_years > 0 AND office_years >= 0", name="years"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    honour_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("register_honours.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    member_years: Mapped[int] = mapped_column(Integer)
+    office_years: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+
+
+class RegisterHonourOffice(Base):
+    """A function whose years count for an honour.
+
+    As years in office for its conditions (#1441) or, when a ``function_years`` rule counts several
+    functions, together with the others (#1454). A single function of such a rule stays in
+    ``RegisterHonour.function_value_id``.
+    """
+
+    __tablename__ = "register_honour_offices"
+
+    honour_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("register_honours.id", ondelete="CASCADE"), primary_key=True
+    )
+    value_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("register_values.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
 
 
 class RegisterPersonHonour(Base):
@@ -945,7 +1063,8 @@ class CreditorFields:
     ``creditor_id`` is its Gläubiger-Identifikationsnummer, ``iban_token`` the account the debits
     are credited to (encrypted, see ``data_crypto``) and ``account_holder`` its holder when that is
     not the name of the legal entity. ``honorary_exempt`` says that honorary members pay it no fee
-    (#1409).
+    (#1409). ``joining_form`` holds what its declaration of joining on paper says differently from
+    the built-in texts (#1429, ``modules/mitglieder/joining_form.py``).
     """
 
     creditor_id: Mapped[str] = mapped_column(String(35), default="", server_default="")
@@ -954,6 +1073,9 @@ class CreditorFields:
     account_holder: Mapped[str] = mapped_column(String(100), default="", server_default="")
     honorary_exempt: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
+    )
+    joining_form: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
 
 
@@ -1069,3 +1191,107 @@ class RegisterSettings(CreditorFields, Base):
     retention_deceased_months: Mapped[int | None] = mapped_column(Integer)
     # Keep name, number, honours and periods after the erasure; off deletes the whole record
     keep_chronicle: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    # An awarded honour for active years stands for the steps of supporting members of the same
+    # issuer up to the same number of years (#1440)
+    active_covers_supporting: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # Honorary members get no further honours of the club, those of others still fall due (#1442)
+    honorary_ends_club_honours: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+
+
+class RegisterOwnList(Base):
+    """A list a club made for itself (#1439): which people, in which order, with which columns.
+
+    Only the choice is stored, never the people, so the list is up to date whenever it is opened
+    (``modules/mitglieder/own_lists.py`` keeps it, ``own_list_table.py`` fills it). The filters are
+    those of the member list with the age and the month of birth on top. A filter refers to its
+    value, and ``<filter>_name`` notes what it was called: a name without an id is a filter whose
+    value was deleted since, and the list says so instead of showing everybody.
+    """
+
+    __tablename__ = "register_own_lists"
+    __table_args__ = (
+        # Names are unique ignoring case, as ``own_lists.py`` checks
+        Index(
+            "uq_register_own_lists_account_name",
+            "account_id",
+            func.lower(text("name")),
+            unique=True,
+        ),
+        CheckConstraint("birth_month IS NULL OR birth_month BETWEEN 1 AND 12", name="birth_month"),
+        CheckConstraint("incomplete IN ('', 'any', 'contacts', 'mandate')", name="incomplete"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    query: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    status_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_values.id", ondelete="SET NULL")
+    )
+    status_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    area_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_values.id", ondelete="SET NULL")
+    )
+    area_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    function_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_values.id", ondelete="SET NULL")
+    )
+    function_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    instrument_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("instruments.id", ondelete="SET NULL")
+    )
+    instrument_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    field_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_fields.id", ondelete="SET NULL")
+    )
+    field_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    field_value: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    unguarded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # One of ``people.Incomplete``, empty for none
+    incomplete: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    former: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    age_from: Mapped[int | None] = mapped_column(Integer)
+    age_to: Mapped[int | None] = mapped_column(Integer)
+    birth_month: Mapped[int | None] = mapped_column(Integer)
+    # One of ``own_lists.SORTS``, a leading ``-`` reverses
+    sort: Mapped[str] = mapped_column(String(16), default="name", server_default="name")
+    group_by: Mapped[ListGrouping | None] = mapped_column(string_enum(ListGrouping))
+    # The PDF across instead of upright
+    landscape: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+
+    columns: Mapped[list["RegisterOwnListColumn"]] = relationship(
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="RegisterOwnListColumn.position",
+        lazy="selectin",
+    )
+
+
+class RegisterOwnListColumn(Base):
+    """A column of a list the club made itself (#1439).
+
+    ``label`` is the heading of an empty column. For a custom field it notes the name of the field,
+    so a column whose field was deleted (``field_id`` empty) can still be named.
+    """
+
+    __tablename__ = "register_own_list_columns"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    list_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("register_own_lists.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    kind: Mapped[ListColumnKind] = mapped_column(string_enum(ListColumnKind))
+    field_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("register_fields.id", ondelete="SET NULL")
+    )
+    label: Mapped[str] = mapped_column(String(120), default="", server_default="")

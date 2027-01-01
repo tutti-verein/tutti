@@ -1031,6 +1031,64 @@ Response of `GET /g/{slug}/roles/log`.
 | `page` | number | the requested page |
 | `per_page` | number | entries per page |
 
+### EventOrigin
+
+Where a change was made (#1458): `web` (web interface, also through a public link), `app` (this API, so the apps as well) or `assistant` (AI assistant through the MCP server).
+
+### LogEntryOut
+
+An entry in the change log of the group (#1458). It has all fields of [EventOut](#eventout) with the same details as the history of the object, and also:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `module` | text | key of the module, for example `inventar`; `gruppe` for settings, address book and roles |
+| `kind` | text | kind of the object, for example `inventar.item` |
+| `kind_label` | text | name of the kind in the language of the request |
+| `object_id` | UUID | ID of the object, even if it is deleted |
+| `object_name` | text? | name of the object, of a deleted one the last the history knows; `null` if it knows none |
+| `object_exists` | boolean | `false` if the object is deleted or the group no longer sees it |
+| `object_path` | text? | address of the web page of the object below the group, without `/g/{slug}` in front; `null` if the caller cannot open one |
+
+### ChangeLogPage
+
+Response of `GET /g/{slug}/change-log`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | list of [LogEntryOut](#logentryout) | the entries of the page, newest first |
+| `total` | number | number of all matches the caller may see |
+| `page` | number | the requested page |
+| `per_page` | number | entries per page |
+
+### ChangeLogFiltersOut
+
+Response of `GET /g/{slug}/change-log/filters`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modules` | list of [LogChoiceOut](#logchoiceout) | modules with a history the caller may read |
+| `kinds` | list of [LogKindOut](#logkindout) | kinds of objects |
+| `events` | list of [LogChoiceOut](#logchoiceout) | events of these kinds |
+| `people` | list of [LogChoiceOut](#logchoiceout) | who made a visible entry; `none` comes last if there are entries without a person |
+| `origins` | list of [LogChoiceOut](#logchoiceout) | `web`, `app`, `assistant` and `none` (not recorded) |
+
+### LogChoiceOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | value for the filter |
+| `label` | text | name in the language of the request |
+
+### LogKindOut
+
+Like [LogChoiceOut](#logchoiceout), with the module.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | value for the filter `kind` |
+| `label` | text | name in the language of the request |
+| `module` | text | key of the module |
+
 ### ModuleInfo
 
 | Field | Type | Meaning |
@@ -1126,7 +1184,7 @@ A block of the start page "For me" with the member's own things (#1365).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `key` | text | stable identifier: `tasks`, `shifts`, `signatures`, `expenses`, `receipts` (confirm receipt) or `folder`; more may follow, an app shows an unknown block like the others |
+| `key` | text | stable identifier: `tasks`, `shifts`, `signatures`, `expenses`, `part-requests` (missing parts the music librarian has to get), `receipts` (confirm receipt), `my-part-requests` (own part requests) or `folder`; more may follow, an app shows an unknown block like the others |
 | `title` | text | heading in the language of the request |
 | `icon` | text | name of a Bootstrap Icons icon without prefix |
 | `position` | number | place in the member's order, from 0 |
@@ -1143,7 +1201,7 @@ One line of a block of the start page (#1365).
 | Field | Type | Meaning |
 |---|---|---|
 | `module` | text | key of the module, e.g. `organisation`; in the block `tasks` the entries come from several modules |
-| `id` | UUID | id of the object: task, shift assignment or duty, line to sign (as in `/mine/tasks`), expense or draft, item, setlist |
+| `id` | UUID | id of the object: task, shift assignment or duty, line to sign (as in `/mine/tasks`), expense or draft, item, part request, setlist |
 | `label` | text | name, e.g. the title of the task |
 | `detail` | text | short text below it in the language of the request, may be empty |
 | `on` | date? | a day that belongs to it: due day, day of the shift or performance, day of issue |
@@ -1553,6 +1611,7 @@ An entry in the log of a score set (kind `noten.score_set`) or in the history of
 | `actor_name` | text? | Name at the time of the entry, remains; `null` in the same cases as `actor_id` except a deleted user |
 | `data` | object | Details, all keys are listed below the table: for `updated` `{"changes": {field: [old, new]}}`, for `files_*` `{"files": [...]}`, for loans recipient and dates (recipient, contact and condition only with the loan permission; `condition` is a value of [Condition](#condition), for events before #492 the text entered at the time). For issues of an item by another group, `recipient_name`, `recipient_kind`, `recipient_contact` and `note` are missing, and `lending_group` (name of the issuing group) is present instead. `confirmed` has the loan's data plus `terms` (name of the loan terms area or `null`), without the loan permission only dates and `terms`. For items: `created` and `deleted` with name, inventory number, category, quantity, unit and location, `updated` with `changes` (keys `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` as German name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` as name and `details.<key>` for fields of the item type), `retired` with `{on, reason}`, `restored` with `{on}`, `moved` with `{from, to}` (group names), `counted` (stocktaking) with `scope` (area and location in German, e.g. "Instrumente · Probenraum" or "Gesamtes Inventar"), `result` (in German: "gefunden", "fehlt", "gefunden, nicht auf der Liste" or "3 von 5 Stück"), `condition` (German name) and, if present, `note`. Entries since #581 additionally carry the raw values `area` (key of the item type or `null`), `location` (text or `null`), `counted`, `expected` (numbers), `unit` (text) and `single` (boolean); these fields are added, none is dropped |
 | `note` | text? | Note, for `correction` the text |
+| `origin` | [EventOrigin](#eventorigin)? | where the change was made; `null` for automatic changes and entries from before #1458 |
 
 The keys of `data` per event. **Keys and events can be added, a client ignores what it does not know.** Older entries have the keys of their time, so single ones can be missing. Days are `YYYY-MM-DD`, amounts are text. `[old, new]` is always a list of two values, `null` for nothing. A note (`correction`, `note`, `reopened` of a cash register) is in `note`, `data` is empty then.
 
@@ -2308,6 +2367,138 @@ What a job builds (new, #408).
 
 ---
 
+## Missing parts
+
+### PartRequestReason
+
+Why somebody needs a part on paper.
+
+| Value | Meaning |
+|---|---|
+| `lost` | lost |
+| `no_printer` | cannot print it |
+| `never_received` | never received |
+| `other` | other reason, given in `note` |
+
+### PartRequestStatus
+
+| Value | Meaning |
+|---|---|
+| `open` | open, the music librarian still has to get the music |
+| `ready` | ready for pickup |
+| `handed_over` | handed over |
+| `declined` | rejected, the reason is in `answer` |
+
+### PartRequestFilter
+
+Values of `which` in `GET /g/{slug}/part-requests`.
+
+| Value | Meaning |
+|---|---|
+| `pending` | `open` and `ready` together |
+| `open` | only open ones |
+| `ready` | only those ready |
+| `handed_over` | only those handed over |
+| `declined` | only rejected ones |
+| `all` | all |
+
+### PartRequestSort
+
+Values of `sort` in `GET /g/{slug}/part-requests`.
+
+| Value | Meaning |
+|---|---|
+| `person` | by person, then by piece |
+| `piece` | by piece, then by person |
+
+### PartRequestOut
+
+A part somebody needs on paper (#1467).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the request |
+| `membership_id` | UUID? | membership, `null` for somebody without an account |
+| `person_name` | text | who needs the music |
+| `score_set_id` | UUID? | score set, `null` for a piece that is not in the archive (any more) |
+| `title` | text | title of the piece |
+| `instrument_id` | UUID? | instrument, `null` when not given |
+| `tuning` | text? | tuning |
+| `part` | text? | part name |
+| `part_label` | text? | instrument with tuning and part, as on the page |
+| `reason` | [PartRequestReason](#partrequestreason) | reason |
+| `note` | text? | remark for the music librarian |
+| `status` | [PartRequestStatus](#partrequeststatus) | how far the request is |
+| `answer` | text? | message of the music librarian about the status, e.g. where the music lies |
+| `created_by_name` | text? | who entered it, `null` when the user no longer exists |
+| `created_at` | timestamp | when it was asked for |
+| `status_at` | timestamp | since when the status holds |
+| `files` | list of [PartRequestFileOut](#partrequestfileout) | PDFs of the part in the archive, empty without any |
+
+### PartRequestFileOut
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the file |
+| `label` | text | instrument with tuning and part |
+| `page_count` | number | pages |
+| `download_path` | text | path of the PDF, called with the same token |
+
+### PartRequestPage
+
+One page of the requests.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | list of [PartRequestOut](#partrequestout) | requests of this page |
+| `total` | number | number of all matches across all pages |
+| `page` | number | the requested page |
+| `per_page` | number | entries per page |
+
+### PartRequestItemIn
+
+One part of one piece. Either `score_set_id` or `title` is required.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `score_set_id` | UUID? | no | score set of the group |
+| `title` | text? | without `score_set_id` | title of a piece that is not in the archive, at most 300 characters |
+| `instrument_id` | UUID? | no | instrument. When it is missing, the one of the profile counts for a member, with its tuning and part where `tuning` and `part` are missing |
+| `tuning` | text? | no | tuning, at most 20 characters |
+| `part` | text? | no | part name, at most 20 characters |
+
+### MyPartRequestsIn
+
+Body of `POST /g/{slug}/part-requests/mine`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `items` | list of [PartRequestItemIn](#partrequestitemin) | yes | 1 to 100 parts |
+| `reason` | [PartRequestReason](#partrequestreason) | yes | reason, holds for all |
+| `note` | text? | no | remark, at most 500 characters, holds for all |
+
+### PartRequestsIn
+
+Body of `POST /g/{slug}/part-requests`. Either `membership_id` or `person_name` is required.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `membership_id` | UUID? | no | member who needs the music, takes precedence |
+| `person_name` | text? | without `membership_id` | name, at most 200 characters; when it matches exactly one member, it is that member |
+| `items` | list of [PartRequestItemIn](#partrequestitemin) | yes | 1 to 100 parts |
+| `reason` | [PartRequestReason](#partrequestreason) | yes | reason, holds for all |
+| `note` | text? | no | remark, at most 500 characters, holds for all |
+
+### PartRequestStatusIn
+
+Body of `POST /g/{slug}/part-requests/status`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `ids` | list of UUID | yes | requests, at least one, at most 1000 |
+| `status` | [PartRequestStatus](#partrequeststatus) | yes | new status |
+| `answer` | text? | for `declined` | message to the musician, at most 500 characters; without one the earlier message goes |
+
 ## Stock import
 
 ### ImportResult
@@ -2642,6 +2833,61 @@ A part on confirmation.
 | `score_set_id` | UUID | the score set that received the parts (new or existing) |
 
 ---
+
+## Address book
+
+### AddressOut
+
+An entry of the address book of the group, shared by the committee and the accounting (#1435).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | club or name, first line of the address |
+| `contact_person` | text? | contact person |
+| `address` | text? | address as lines |
+| `email` | text? | email address |
+| `salutation` | text? | salutation as a whole line, e.g. `Liebe Erika,` |
+| `note` | text? | only for those who use the address book, never printed |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### AddressPage
+
+Response of `GET /g/{slug}/addresses`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | list of [AddressOut](#addressout) | the entries of the page |
+| `total` | number | number of all matches across all pages |
+| `page` | number | the requested page |
+| `per_page` | number | entries per page |
+
+### AddressInput
+
+Body of `POST /g/{slug}/addresses`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | club or name, 1 to 200 characters |
+| `contact_person` | text? | no | contact person, at most 200 characters |
+| `address` | text? | no | street, postcode and town as lines, at most 6 lines and 500 characters |
+| `email` | text? | no | at most 254 characters |
+| `salutation` | text? | no | salutation as a whole line, e.g. `Liebe Erika,`, at most 200 characters |
+| `note` | text? | no | only for those who use the address book, never printed, at most 50000 characters |
+
+### AddressPatch
+
+Body of `PATCH /g/{slug}/addresses/{address_id}`. All fields optional, only the fields sent change; `null` empties the fields with `?`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | 1 to 200 characters |
+| `contact_person` | text? | contact person, at most 200 characters |
+| `address` | text? | street, postcode and town as lines, at most 6 lines and 500 characters |
+| `email` | text? | at most 254 characters |
+| `salutation` | text? | salutation as a whole line, e.g. `Liebe Erika,`, at most 200 characters |
+| `note` | text? | only for those who use the address book, never printed, at most 50000 characters |
 
 ## Short links and labels
 
@@ -3381,7 +3627,7 @@ An item issued to the requesting member. Element of the response of `GET /g/{slu
 | `due_on` | date or `null` | agreed return, `null` without an agreement |
 | `overdue` | boolean | `true` if `due_on` is before today (local time of the instance) |
 | `condition_out` | [Condition](#condition) or `null` | Condition at issue |
-| `confirmed_at` | timestamp or `null` | when the member confirmed receipt and the loan terms, `null` before |
+| `confirmed_at` | timestamp or `null` | when the member confirmed receipt and the loan terms, `null` before and while one of several handovers of a stock is not confirmed |
 | `confirmed_terms` | text or `null` | confirmed text of the loan terms, as it was then; empty before confirmation and without terms |
 | `terms` | [MyItemTermsOut](#myitemtermsout) or `null` | loan terms of the area that apply now, `null` if the group has none |
 | `terms_digest` | text | SHA-256 of `terms.text` (for no terms, of the empty text) as 64 hex characters, comes back unchanged in `ConfirmLineInput` |
@@ -6384,11 +6630,11 @@ Rules of procedure of a template or a meeting (#754).
 
 ### CommitteeRulesInput
 
-`rules` in the body of `POST` and `PATCH …/committee/templates`. All fields optional; on creation what is left out takes the default, on change it stays. `null` is `422`, every rule has a value.
+`rules` in the body of `POST` and `PATCH …/committee/templates` and of `PATCH …/committee/meetings/{meeting_id}` (#1449). All fields optional; on creation what is left out takes the default, on change it stays. `null` is `422`, every rule has a value.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `quorum_mode` | [QuorumMode](#quorummode) | default `share`; for a template of the kind `general_assembly` only `any` (the default of that kind, a sent `share` is `422`) |
+| `quorum_mode` | [QuorumMode](#quorummode) | default `share`; for a template or meeting of the kind `general_assembly` only `any` (the default of that kind, a sent `share` is `422`) |
 | `quorum_numerator` | number | 1 to 100 |
 | `quorum_denominator` | number | 1 to 100; the share may not exceed 1 or fall below 1/100 (else `422`) |
 | `online_counts` | bool | default `true` |
@@ -6996,7 +7242,7 @@ A hint on the occupation of the offices; it blocks nothing.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `code` | text | `many_offices` (people who hold more than two offices), `chair_staffing` (chair offices held by fewer than two people), `auditor_in_committee` (an office outside the committee and one inside it), `no_read` (people on the committee without a role with `ausschuss.lesen`; only for callers with `ausschuss.vorlagen`), `overstaffed` (offices with more current seats than `seats_max`, always active; `people` names the offices) |
+| `code` | text | `many_offices` (people who hold more than two offices), `chair_staffing` (chair offices held by fewer than two people), `auditor_in_committee` (an office outside the committee and one inside it), `no_read` (people on the committee without a role with `ausschuss.lesen`; only for callers with `ausschuss.vorlagen`), `overstaffed` (offices with more current seats than `seats_max`, always active; `people` names the offices), `no_office` (people whose seat has no office although the group keeps offices; they do not count as members of the committee, always active, #1453) |
 | `message` | text | Message in the language of the request |
 | `people` | list of text | people concerned |
 
@@ -7304,7 +7550,7 @@ Body of `PATCH /g/{slug}/committee/appointments/{appointment_id}`. All fields op
 
 ### CommitteeBirthdayOut
 
-A birthday (#596). No `version`, no history. It is deleted one year after its day.
+A birthday (#596). No `version`, no history of its own. It is deleted one year after its day.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -7383,6 +7629,176 @@ Body of `PATCH /g/{slug}/committee/birthdays/{birthday_id}`. All fields optional
 | `visitors` | text? | at most 50000 characters |
 | `done` | bool | done |
 
+### CommitteeLetterSummaryOut
+
+A letter in the list, without its texts (#1433).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `subject` | text | subject |
+| `status` | text | `draft` or `sent` |
+| `written_on` | date | day above the subject |
+| `sent_on` | date? | day it was marked as sent |
+| `project` | [CommitteeProjectOut](#committeeprojectout)? | project of the organisation; `null` without one and for callers without `organisation.lesen` |
+| `recipient_names` | list of text | names of the recipients |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeLetterPage
+
+Response of `GET /g/{slug}/committee/letters`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | list of [CommitteeLetterSummaryOut](#committeelettersummaryout) | the entries of the page |
+| `total` | number | number of all matches across all pages |
+| `page` | number | the requested page |
+| `per_page` | number | entries per page |
+
+### CommitteeLetterOut
+
+A letter with its texts and recipients (#1433). No `version`: the last change wins.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `subject` | text | subject |
+| `status` | text | `draft` or `sent` |
+| `salutation` | text? | salutation for recipients without their own |
+| `body` | text? | Markdown |
+| `place` | text? | place next to the day |
+| `written_on` | date | day above the subject |
+| `closing` | text? | closing |
+| `signer` | text? | name below the signature |
+| `signer_role` | text? | office below the name |
+| `sent_on` | date? | day it was marked as sent |
+| `project` | [CommitteeProjectOut](#committeeprojectout)? | project of the organisation; `null` without one and for callers without `organisation.lesen` |
+| `recipients` | list of [LetterRecipientOut](#letterrecipientout) | each gets a letter of their own; empty for a sheet without an address |
+| `open_points` | list of [LetterOpenPointOut](#letteropenpointout) | placeholders without a value, empty for a sent letter |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### LetterRecipientOut
+
+A recipient of a letter.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id, also for `recipient_id` of the PDF |
+| `address_id` | UUID? | entry of the address book it follows while the letter is a draft |
+| `name` | text | club or name, first line of the address |
+| `contact_person` | text? | contact person |
+| `address` | text? | address as lines |
+| `email` | text? | email address |
+| `salutation` | text? | own salutation, `null` takes the one of the letter |
+
+### LetterOpenPointOut
+
+A placeholder without a value.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `placeholder` | text | name without the brackets, e.g. `uhrzeit` |
+| `recipient` | text? | recipient without the value, `null` for the whole letter |
+
+### CommitteeLetterInput
+
+Body of `POST /g/{slug}/committee/letters`. What is not sent comes from the template or the last letter.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `letter_template_id` | UUID? | no | template the letter starts from |
+| `subject` | text? | no | subject, at most 200 characters; needed without a template that has one |
+| `salutation` | text? | no | salutation for recipients without their own, at most 200 characters |
+| `body` | text? | no | Markdown, at most 50000 characters; placeholders `{projekt}`, `{tag}`, `{ort}` (from the project), `{uhrzeit}` (by hand), `{verein}`, `{ansprechperson}` (per recipient) |
+| `place` | text? | no | place next to the day, at most 200 characters |
+| `written_on` | date | no | day above the subject, default today |
+| `closing` | text? | no | closing, at most 200 characters |
+| `signer` | text? | no | name below the signature, at most 200 characters |
+| `signer_role` | text? | no | office below the name, at most 200 characters |
+| `project_id` | UUID? | no | project of the organisation; needs `organisation.lesen`, otherwise `422` |
+| `recipients` | list of [LetterRecipientInput](#letterrecipientinput) | no | the whole list in its order, at most 100 |
+
+### CommitteeLetterPatch
+
+Body of `PATCH /g/{slug}/committee/letters/{letter_id}`. All fields optional, only the fields sent change; `null` empties the fields with `?`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `subject` | text | 1 to 200 characters |
+| `salutation` | text? | salutation for recipients without their own, at most 200 characters |
+| `body` | text? | Markdown, at most 50000 characters; placeholders `{projekt}`, `{tag}`, `{ort}` (from the project), `{uhrzeit}` (by hand), `{verein}`, `{ansprechperson}` (per recipient) |
+| `place` | text? | place next to the day, at most 200 characters |
+| `written_on` | date | day above the subject |
+| `closing` | text? | closing, at most 200 characters |
+| `signer` | text? | name below the signature, at most 200 characters |
+| `signer_role` | text? | office below the name, at most 200 characters |
+| `project_id` | UUID? | `null` removes the project; setting one needs `organisation.lesen` |
+| `recipients` | list of [LetterRecipientInput](#letterrecipientinput) | replaces the whole list, at most 100 |
+
+### LetterRecipientInput
+
+A recipient in the list of a letter.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | UUID? | no | id of a recipient the letter has already |
+| `address_id` | UUID? | no | entry of the address book; its data apply and the fields below are ignored. `null` for data of your own |
+| `name` | text? | no | club or name, at most 200 characters; needed without `address_id` |
+| `contact_person` | text? | no | contact person, at most 200 characters |
+| `address` | text? | no | street, postcode and town as lines, at most 6 lines and 500 characters |
+| `email` | text? | no | at most 254 characters |
+| `salutation` | text? | no | salutation as a whole line, e.g. `Liebe Erika,`, at most 200 characters |
+
+### LetterTemplateOut
+
+A letter template (#1433).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | name |
+| `subject` | text? | subject with placeholders |
+| `salutation` | text? | salutation for recipients without their own |
+| `body` | text? | Markdown with placeholders |
+| `closing` | text? | closing |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### LetterTemplateInput
+
+Body of `POST /g/{slug}/committee/letter-templates`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | 1 to 200 characters |
+| `subject` | text? | no | subject with placeholders, at most 200 characters |
+| `salutation` | text? | no | salutation for recipients without their own, at most 200 characters |
+| `body` | text? | no | Markdown, at most 50000 characters; placeholders `{projekt}`, `{tag}`, `{ort}` (from the project), `{uhrzeit}` (by hand), `{verein}`, `{ansprechperson}` (per recipient) |
+| `closing` | text? | no | closing, at most 200 characters |
+
+### LetterTemplatePatch
+
+Body of `PATCH /g/{slug}/committee/letter-templates/{letter_template_id}`. All fields optional, only the fields sent change; `null` empties the fields with `?`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | 1 to 200 characters |
+| `subject` | text? | subject with placeholders, at most 200 characters |
+| `salutation` | text? | salutation for recipients without their own, at most 200 characters |
+| `body` | text? | Markdown, at most 50000 characters; placeholders `{projekt}`, `{tag}`, `{ort}` (from the project), `{uhrzeit}` (by hand), `{verein}`, `{ansprechperson}` (per recipient) |
+| `closing` | text? | closing, at most 200 characters |
+
+### LetterSettingsBody
+
+Sender and footer of the letters (#1433), body and response of `…/committee/letter-settings`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `sender` | text | no | small line above the address, at most 200 characters, default empty |
+| `footer` | text | no | lines at the bottom of every page, a blank line starts the next of at most three columns; at most 1000 characters, default empty |
+
 ### CommitteeAttendanceOut
 
 How a person is expected at or took part in a meeting.
@@ -7441,7 +7857,7 @@ A meeting with sections, items and attendance. Plus all fields of [CommitteeMeet
 | `minutes_by` | [CommitteePersonOut](#committeepersonout)? | minute-taker |
 | `sections` | list of [CommitteeSectionOut](#committeesectionout) | sections in order |
 | `attendance` | list of [CommitteeAttendanceOut](#committeeattendanceout) | attendance, oldest first |
-| `rules` | [CommitteeRulesOut](#committeerulesout) | Rules of procedure, copied from the template when the meeting was made (#754) |
+| `rules` | [CommitteeRulesOut](#committeerulesout) | Rules of procedure, copied from the template when the meeting was made (#754), changeable while the meeting is `planned` (#1449) |
 | `quorum` | [CommitteeQuorumOut](#committeequorumout)? | Quorum, live from the line-up and the attendance; closed minutes show the state when they were closed. `null` for taken-over minutes and minutes closed before #754 |
 | `assembly` | [MeetingAssemblyOut](#meetingassemblyout)? | Kind and rules of a general meeting with the periods (latest day to publish the invitation, end of the period for motions) and warnings (#755); `null` for a committee sitting |
 
@@ -7474,7 +7890,7 @@ Body of `PATCH /g/{slug}/committee/meetings/{meeting_id}`. All fields optional, 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `day` | date | moves the meeting, no `null`; only in status `planned` (else `409`) |
+| `day` | date | moves the meeting, no `null`; only in status `planned` (else `422`) |
 | `title` | text | 1 to 200 characters, no `null` |
 | `start_time` | time of day? | start, `null` removes it |
 | `end_time` | time of day? | end, `null` removes it |
@@ -7486,6 +7902,7 @@ Body of `PATCH /g/{slug}/committee/meetings/{meeting_id}`. All fields optional, 
 | `published_on` | date? | day of the invitation, `null` removes it |
 | `voters_present` | number? | people entitled to vote present, `null` removes it |
 | `guests` | number? | guests, `null` removes it |
+| `rules` | [CommitteeRulesInput](#committeerulesinput) | rules of procedure of this meeting (#1449), only the fields sent inside `rules` change, no `null`; only in status `planned` (else `409`) and with `ausschuss.vorlagen` (else `403`) |
 
 ### CommitteeSectionInput
 
@@ -8818,6 +9235,7 @@ A person the agenda or minutes can be sent to.
 |---|---|---|
 | `membership_id` | UUID | membership, sent in `member_ids` of [CommitteeSendInput](#committeesendinput) |
 | `name` | text | name as the line-up shows it |
+| `in_committee` | boolean | belongs to the committee on that day; `false` for example for auditors, whom the web app offers but does not preselect (#1452) |
 
 ### CommitteeRecipientsOut
 
@@ -9276,6 +9694,7 @@ An entry of a value list of the card index (#710). Response of `GET`, `POST`, `P
 | `kind` | text | List: `status`, `area`, `function`, `qualification` or `relation` |
 | `name` | text | Name, unique within the list (ignoring case) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | only for `status`: what it means, whatever its name (#1066). `active`, `supporting` (supporting, passive), `honorary`; no members are `external` (only in the card index as a relative), `helper`, `guest`; `left` and `deceased` end the membership. `null` is a membership without a rule of its own. New field |
+| `other_club` | boolean | only for `status`: it stands for the time in another club of the same association. That time counts for honours, except for those with `own_club_only` (#1440). New field |
 | `position` | number | Place in the list; the first running status is the main status |
 | `group_id` | UUID? | Group an area stands for, only for `area` |
 | `role_id` | UUID? | Role the holder of a function has while it runs, only for `function` |
@@ -9299,6 +9718,7 @@ Body of `POST …/register/values`.
 | `reverse_name` | text? | only for `relation`: name from the other side, at most 120 characters; left out or empty means both sides are the same (#716) |
 | `guardian` | boolean | only for `relation`, default `false`: person A is guardian (#716) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | only for `status`, values as in `RegisterValueOut`; when left out, a name Tutti starts with ("Ausgetreten") gets its meaning by itself, `null` is a membership without a rule of its own (#1066) |
+| `other_club` | boolean | only for `status`, default `false`: time in another club (#1440) |
 
 ### RegisterValuePatch
 
@@ -9314,6 +9734,7 @@ Body of `PATCH …/register/values/{value_id}`; fields left out stay, `null` on 
 | `reverse_name` | text? | name from the other side, only for `relation`, at most 120 characters (#716) |
 | `guardian` | boolean | guardian, only for `relation` (#716) |
 | `meaning` | [StatusMeaning](#statusmeaning)? | meaning, only for `status`; `null` for a membership without a rule of its own (#1066) |
+| `other_club` | boolean | time in another club, only for `status` (#1440) |
 
 ### Incomplete
 
@@ -10310,11 +10731,15 @@ An honour of the catalogue (#717). Answer of the routes below `…/register/hono
 | `name` | text | Name, unique in the club (ignoring case) |
 | `issuer` | [HonourIssuer](#honourissuer) | who awards it |
 | `basis` | [HonourBasis](#honourbasis) | what the years count |
-| `years` | number? | full years that must be reached, `null` without a rule |
-| `function_value_id` | UUID? | function of a `function_years` rule, `null` for any function |
+| `years` | number? | full years that must be reached, `null` without a rule and with `conditions` |
+| `function_value_id` | UUID? | the function of a `function_years` rule that counts exactly one, `null` for any function and for several ones (they are in `offices` then, #1454) |
 | `function_name` | text? | name of that function, `null` without one |
 | `min_active_years` | number | active years a `total_years` rule asks for at least, 0 without a minimum |
 | `max_years_after_end` | number? | limit: how many years before the day of reckoning the counted time may have ended at most, `null` without a limit |
+| `own_club_only` | boolean | only the time in the own club counts, statuses with `other_club` count neither for `years` nor for `min_active_years` (#1440). New field |
+| `conditions` | list of [HonourConditionOut](#honourconditionout) | the conditions with `conditions`, one is enough, otherwise empty (#1441). New field |
+| `offices` | list of [HonourOfficeOut](#honourofficeout) | the functions whose time counts, by name: with `function_years` all chosen ones, also a single one, empty for any function (#1454), with `conditions` those for the years in office (#1441). New field |
+| `grants_honorary` | boolean | the honour is the honorary membership: honorary members are not suggested for it (#1441). New field |
 | `position` | number | place in the catalogue, the first is 0 |
 | `archived` | boolean | an archived honour is no longer offered or computed |
 | `usage` | number | number of people who hold the honour (planned or awarded) |
@@ -10328,10 +10753,14 @@ Body of `POST …/register/honour-catalog`.
 | `name` | text | name, unique in the club |
 | `issuer` | [HonourIssuer](#honourissuer) | default `verein` |
 | `basis` | [HonourBasis](#honourbasis) | default `none` |
-| `years` | number? | 1 to 100, required with a rule, not allowed without one (`422`) |
-| `function_value_id` | UUID? | only with `function_years`: id of a function from `…/register/values` |
+| `years` | number? | 1 to 100, required with a rule, not allowed without one and with `conditions` (`422`) |
+| `function_value_id` | UUID? | only with `function_years`: id of the only function that counts, from `…/register/values`. Several ones go into `office_value_ids`; when the body names a function in both, it has to be the same one (`422`) |
 | `min_active_years` | number | only with `total_years`: 0 to 100, default 0 (no minimum) |
-| `max_years_after_end` | number? | only with a rule: 1 to 100, `null` (default) without a limit |
+| `max_years_after_end` | number? | only with a rule other than `conditions`: 1 to 100, `null` (default) without a limit |
+| `own_club_only` | boolean | only with `active_years`, `member_years`, `supporting_years`, `total_years` and `conditions`: only the time in the own club counts, default `false` (#1440) |
+| `conditions` | list of [HonourConditionIn](#honourconditionin) | only with `conditions` and required there: 1 to 5 conditions, one is enough (#1441) |
+| `office_value_ids` | list of UUID | only with `function_years` and `conditions`: ids of the functions from `…/register/values`. With `function_years` their time counts together, any function counts when empty (#1454). With `conditions` it counts as years in office, required once a condition asks for years in office (#1441) |
+| `grants_honorary` | boolean | the honour is the honorary membership, possible with every basis, default `false` (#1441) |
 
 ### HonourPatch
 
@@ -10341,12 +10770,43 @@ Body of `PATCH …/register/honour-catalog/{honour_id}`; fields left out stay.
 |---|---|---|
 | `name` | text | new name |
 | `issuer` | [HonourIssuer](#honourissuer) | new issuer |
-| `basis` | [HonourBasis](#honourbasis) | new basis; what does not go with it is dropped: with `none` years and limit, without `function_years` the function, without `total_years` the minimum |
+| `basis` | [HonourBasis](#honourbasis) | new basis; what does not go with it is dropped: with `none` and `conditions` years and limit, without `conditions` the conditions, with every change the functions, without `total_years` the minimum, with `none` and `function_years` also `own_club_only` |
 | `years` | number? | new years |
-| `function_value_id` | UUID? | new function, `null` for any function |
+| `function_value_id` | UUID? | replaces the functions of a `function_years` rule by this one. `null` takes away a single one (any function counts then), several chosen ones stay: `office_value_ids: []` clears them (#1454) |
 | `min_active_years` | number | new minimum of active years, 0 for none |
 | `max_years_after_end` | number? | new limit, `null` for none |
+| `own_club_only` | boolean | count only the time in the own club, or all of it again (#1440) |
+| `conditions` | list of [HonourConditionIn](#honourconditionin) | replaces all conditions (#1441) |
+| `office_value_ids` | list of UUID | replaces all functions, with `function_years` also the one of `function_value_id` (#1441, #1454) |
+| `grants_honorary` | boolean | whether the honour is the honorary membership (#1441) |
 | `archived` | boolean | archive or offer again |
+
+### HonourConditionOut
+
+One condition of an honour (#1441). Element of `conditions` in [HonourOut](#honourout), in [HonourDueOut](#honourdueout) the one that is met.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `member_years` | number | full years of membership it asks for |
+| `office_years` | number | full years in the functions of `offices` it asks for as well, 0 for none |
+
+### HonourConditionIn
+
+One condition in the body of [HonourIn](#honourin) and [HonourPatch](#honourpatch) (#1441).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `member_years` | number | required, 1 to 100 |
+| `office_years` | number | 0 to 100, default 0 (no years in office needed) |
+
+### HonourOfficeOut
+
+A function whose time counts for an honour (#1441, #1454). Element of `offices` in [HonourOut](#honourout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the function in `…/register/values` |
+| `name` | text | name of the function |
 
 ### HonourOrder
 
@@ -10428,6 +10888,9 @@ A person who reaches an honour in the year (#717). Element of `due` in [HonourDu
 | `since` | date? | first day the basis counts |
 | `joined` | date? | first day of a status as a member (the entry), `null` when it is not known |
 | `incomplete` | boolean | a period of the basis has no start, so the time is longer |
+| `condition` | [HonourConditionOut](#honourconditionout)? | the first condition the person meets, `null` with another basis (#1441). New field |
+| `office_years_exact` | decimal as text? | years in the functions of the honour with one decimal, `null` when it counts none (#1441). New field |
+| `function_names` | list of text | with `function_years` the functions the years come from, the earliest first, otherwise empty (#1454). New field |
 
 ### HonourPlannedOut
 
@@ -10444,6 +10907,88 @@ An honour planned for the year (#717). Element of `planned` in [HonourDueListOut
 | `issuer` | [HonourIssuer](#honourissuer) | who awards it |
 | `year` | number | the year it is planned for |
 | `occasion` | text? | occasion |
+| `honorary_member` | boolean | the person is an honorary member by now and by the rule of the club gets no further honours of the club (`honorary_ends_club_honours` in [HonourSettingsOut](#honoursettingsout), #1442). The planned honour stays until somebody takes it back. New field |
+
+### HonoraryListOut
+
+Who still lacks the status "honorary member" (#1441). Response of `GET …/register/honours/honorary`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `values` | list of [HonoraryValueOut](#honoraryvalueout) | the statuses with the meaning `honorary`, the first one is the default; empty when the club has none, then nobody can be entered |
+| `people` | list of [HonoraryPersonOut](#honorarypersonout) | the people by name |
+
+### HonoraryValueOut
+
+A status for the honorary membership (#1441). Element of `values` in [HonoraryListOut](#honorarylistout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the value |
+| `name` | text | name of the status |
+
+### HonoraryPersonOut
+
+Somebody who has the honorary membership as an honour and not the status (#1441). Element of `people` in [HonoraryListOut](#honorarylistout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID | id of the person |
+| `person_name` | text | name of the person |
+| `member_number` | text | member number |
+| `honour_entry_id` | UUID | id of the honour of the person, for `POST …/honorary-status` |
+| `honour_name` | text | name of the honour |
+| `state` | [HonourState](#honourstate) | planned or awarded |
+| `year` | number? | year of a planned honour |
+| `awarded_on` | date? | day of the award, only when awarded |
+| `statuses` | list of [HonoraryRunningOut](#honoraryrunningout) | the statuses of the person that run today |
+
+### HonoraryRunningOut
+
+A running status of such a person (#1441). Element of `statuses` in [HonoraryPersonOut](#honorarypersonout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `period` | [PeriodItemOut](#perioditemout) | the period |
+| `ends` | boolean | ends by default the day before the honorary membership: a supporting status ends, an active one runs on |
+
+### HonoraryStatusIn
+
+Body of `POST …/register/people/{person_id}/honours/{honour_entry_id}/honorary-status` (#1441).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | date? | first day as an honorary member, may lie ahead, default today |
+| `value_id` | UUID? | the status, one of `values` of [HonoraryListOut](#honorarylistout), default the first one |
+| `end_period_ids` | list of UUID? | status periods that end the day before, at most 50. Left out the supporting ones end and an active one runs on, an empty list ends none |
+
+### HonoraryStatusOut
+
+The outcome of entering the status (#1441).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `period` | [PeriodItemOut](#perioditemout) | the new status |
+| `ended` | list of [PeriodItemOut](#perioditemout) | the statuses that end the day before |
+| `warnings` | list of text | overlaps with a period of the same status, the change is saved anyway |
+
+### HonourSettingsOut
+
+The rules of the club for all honours (#1440, #1442). Response of `GET` and `PATCH …/register/honour-settings`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `active_covers_supporting` | boolean | an awarded honour for active years (`active_years`) stands for the steps `supporting_years` and `total_years` of the same issuer up to the same number of years |
+| `honorary_ends_club_honours` | boolean | honorary members get no further honours of the issuer `verein` as soon as the status is entered; those of `verband` and `kreis` still fall due |
+
+### HonourSettingsPatch
+
+Body of `PATCH …/register/honour-settings`; fields left out stay.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `active_covers_supporting` | boolean | see `HonourSettingsOut` |
+| `honorary_ends_club_honours` | boolean | see `HonourSettingsOut` |
 
 ### HonourPairIn
 
@@ -10518,9 +11063,10 @@ What the years of an honour count ([HonourOut](#honourout)).
 |---|---|
 | `active_years` | active years: status periods that count for honours |
 | `member_years` | years of membership: all status periods of a member |
-| `function_years` | function years: the periods of one function or of all functions |
+| `function_years` | function years: the periods of the chosen functions together or of all functions |
 | `supporting_years` | supporting years: the status periods with the meaning `supporting`, and those with `honorary` as far as the person was not active at the same time |
 | `total_years` | whole membership: active and supporting years together, with at least `min_active_years` active ones |
+| `conditions` | one of several conditions is enough: years of membership, if wanted together with years in chosen functions (#1441). New value |
 | `none` | no rule, the honour never falls due and is only entered by hand |
 
 ### HonourState
@@ -10722,6 +11268,62 @@ Body of `PATCH …/register/fee-settings`.
 | `account_holder` | text? | holder of the account, empty for the name of the club |
 | `honorary_exempt` | boolean | honorary members pay the legal entity no fee of any kind; the status on the due day counts, what was charged before stays (#1409) |
 | `books_id` | UUID? | books of the legal entity whose data change; left out: the club itself (#1391) |
+
+### JoiningFormOut
+
+The declaration of joining of a legal entity (#1429). Answer of the routes below `…/register/joining-forms`. The texts hold their placeholders `{verein}` and `{beitrag}`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `books_id` | UUID | books of the legal entity, for the club itself the id of the account |
+| `legal_entity` | text | name of the legal entity |
+| `main` | boolean | it is the club itself |
+| `mandate` | boolean | the second page with the SEPA mandate belongs to it |
+| `intro` | text? | above the fields to fill in, `null` without |
+| `note` | text? | below the signature, `null` without |
+| `privacy` | text? | what happens with the data, `null` without |
+| `link` | text? | address behind the QR code beside `privacy`, `null` without |
+| `fee` | text? | on the page with the mandate; `{beitrag}` stands for the fee kinds of the legal entity, `null` without |
+| `mandate_note` | text? | below the mandate, `null` without |
+| `address` | text? | address of the legal entity as the payee, `null` without |
+| `footer` | text? | at the bottom of every page, a blank line starts the next of three columns, `null` without |
+| `as_of` | text? | version of the form, for example "January 2027", `null` without |
+| `own` | list of text | names of the fields that differ from the built-in form |
+
+### JoiningFormPatch
+
+Body of `PATCH …/register/joining-forms/{books_id}`. Fields left out stay, `null` or an empty text leaves the part out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mandate` | boolean | the second page with the SEPA mandate belongs to it |
+| `intro` | text? | above the fields to fill in, at most 1000 characters |
+| `note` | text? | below the signature, at most 1000 characters |
+| `privacy` | text? | what happens with the data, at most 4000 characters |
+| `link` | text? | address behind the QR code beside `privacy`, at most 500 characters |
+| `fee` | text? | on the page with the mandate; `{beitrag}` stands for the fee kinds of the legal entity, at most 1000 characters |
+| `mandate_note` | text? | below the mandate, at most 1000 characters |
+| `address` | text? | address of the legal entity as the payee, at most 300 characters |
+| `footer` | text? | at the bottom of every page, a blank line starts the next of three columns, at most 1000 characters |
+| `as_of` | text? | version of the form, for example "January 2027", at most 40 characters |
+| `use_built_in` | list of [FormField](#formfield) | fields that get their built-in value back, even when the same body sends them |
+
+### FormField
+
+A field of the declaration of joining, for `use_built_in`.
+
+| Value | Meaning |
+|---|---|
+| `intro` | above the fields to fill in |
+| `note` | below the signature |
+| `privacy` | what happens with the data |
+| `link` | address behind the QR code beside `privacy` |
+| `fee` | on the page with the mandate; `{beitrag}` stands for the fee kinds of the legal entity |
+| `mandate_note` | below the mandate |
+| `address` | address of the legal entity as the payee |
+| `footer` | at the bottom of every page, a blank line starts the next of three columns |
+| `as_of` | version of the form, for example "January 2027" |
+| `mandate` | the second page with the SEPA mandate |
 
 ### PersonFeeOut
 
@@ -10929,7 +11531,7 @@ One kind of data another module holds about the person, in [ErasureCheckOut](#er
 |---|---|---|
 | `module` | text | key of the module, e.g. `inventar` |
 | `module_name` | text | name of the module |
-| `key` | text | kind of the data: `loans_open`, `loans_returned`, `loans_unlinked` (loans where only the name is the same), `helpers` (helper cards) or `birthdays` (of the committee) |
+| `key` | text | kind of the data: `loans_open`, `loans_returned`, `loans_unlinked` (loans where only the name is the same), `part_requests` (part requests), `part_requests_unlinked` (part requests where only the name is the same), `helpers` (helper cards) or `birthdays` (of the committee) |
 | `label` | text | number and kind as text, "2 offene Ausleihen" |
 | `count` | number | number in all groups of the club |
 | `effect` | text | what happens to them, or what has to be done first |
@@ -11392,14 +11994,178 @@ Response of `GET …/register/lists/{list_kind}` (#727): one list as a table of 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | text | `address`, `phone`, `birthdays`, `anniversaries`, `areas` or `report` |
+| `kind` | text | `address`, `phone`, `birthdays`, `round_birthdays`, `anniversaries`, `areas` or `report` |
 | `title` | text | Heading of the list |
 | `columns` | list of text | Column headings |
 | `rows` | list of lists of text | One list of text per row, as long as `columns` |
 | `note` | text? | What the list leaves out (missing consents, a cut), `null` for nothing |
-| `starts_on` | date? | First day of the period, only for `birthdays` and `anniversaries`, else `null` |
+| `starts_on` | date? | First day of the period, only for `birthdays`, `round_birthdays` and `anniversaries`, else `null` |
 | `ends_on` | date? | Last day of the period |
 | `on` | date? | Reference day of the filters |
+
+### OwnListOut
+
+A list the club put together itself (#1439), without people. Response of the routes under `…/register/own-lists`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the list |
+| `name` | text | Name, unique in the club (ignoring case) |
+| `description` | text? | Description |
+| `columns` | list of [OwnListColumnOut](#ownlistcolumnout) | Columns from left to right, without those the member does not get (see `missing`) |
+| `search_text` | text? | Search words of the filter |
+| `status_id` | UUID? | only people with this status (id from `…/register/values`) |
+| `area_id` | UUID? | only people in this area |
+| `function_id` | UUID? | only people with this function |
+| `instrument_id` | UUID? | only people who play this instrument |
+| `field_id` | UUID? | custom field (id from `…/register/fields`) that must have the value `field_value`; `null` also when the member may not see the field |
+| `field_value` | text? | that value: text, number, `YYYY-MM-DD`, `1`/`0` or the name of a choice |
+| `unguarded` | boolean | only minors without a guardian |
+| `incomplete` | [Incomplete](#incomplete)? | only people who lack something |
+| `former` | boolean | also people who left or died |
+| `age_from` | number? | lowest age on the day |
+| `age_to` | number? | highest age on the day |
+| `birth_month` | number? | only people born in this month (1 to 12) with the consent "Birthday in lists" |
+| `sort_mode` | text | `name`, `number`, `city`, `status`, `age` or `birthday` (day of the year), a leading `-` reverses |
+| `group_by` | [ListGrouping](#listgrouping)? | Grouping, `null` for none |
+| `landscape` | boolean | PDF in landscape |
+| `missing` | list of text | what the list names and the member does not get, because it was deleted or is not theirs to see, one sentence each |
+| `shows_nobody` | boolean | a filter is among `missing`, the list stays empty until somebody changes it |
+
+### OwnListColumnOut
+
+A column of such a list.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ListColumnKind](#listcolumnkind) | what the column shows |
+| `field_id` | UUID? | the custom field, only for `field` |
+| `title` | text | heading in the language of the member |
+
+### OwnListIn
+
+Body of `POST …/register/own-lists`. What is left out is off.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | required, at most 120 characters, unique in the club |
+| `columns` | list of [OwnListColumnIn](#ownlistcolumnin) | required, 1 to 15 columns from left to right |
+| `description` | text? | at most 500 characters |
+| `search_text` | text? | search words, at most 200 characters |
+| `status_id` | UUID? | only people with this status (id from `…/register/values`) |
+| `area_id` | UUID? | only people in this area |
+| `function_id` | UUID? | only people with this function |
+| `instrument_id` | UUID? | only people who play this instrument |
+| `field_id` | UUID? | custom field, together with `field_value` |
+| `field_value` | text? | that value: text, number, `YYYY-MM-DD`, `1`/`0` or the name of a choice |
+| `unguarded` | boolean | only minors without a guardian |
+| `incomplete` | [Incomplete](#incomplete)? | only people who lack something; `any` and `mandate` need `mitglieder.beitraege` |
+| `former` | boolean | also people who left or died |
+| `age_from` | number? | lowest age, 0 to 150 |
+| `age_to` | number? | highest age, 0 to 150, not below `age_from` |
+| `birth_month` | number? | only people born in this month (1 to 12) with the consent "Birthday in lists" |
+| `sort_mode` | text | `name`, `number`, `city`, `status`, `age` or `birthday` (day of the year), a leading `-` reverses, default `name` |
+| `group_by` | [ListGrouping](#listgrouping)? | Grouping, `null` for none |
+| `landscape` | boolean | PDF in landscape |
+
+### OwnListPatch
+
+Body of `PATCH …/register/own-lists/{own_list_id}`; what is left out stays, `null` takes a filter away.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | at most 120 characters, unique in the club |
+| `columns` | list of [OwnListColumnIn](#ownlistcolumnin) | all columns anew, 1 to 15 columns from left to right |
+| `description` | text? | at most 500 characters |
+| `search_text` | text? | search words, at most 200 characters |
+| `status_id` | UUID? | only people with this status (id from `…/register/values`) |
+| `area_id` | UUID? | only people in this area |
+| `function_id` | UUID? | only people with this function |
+| `instrument_id` | UUID? | only people who play this instrument |
+| `field_id` | UUID? | custom field, together with `field_value` |
+| `field_value` | text? | that value: text, number, `YYYY-MM-DD`, `1`/`0` or the name of a choice |
+| `unguarded` | boolean | only minors without a guardian |
+| `incomplete` | [Incomplete](#incomplete)? | only people who lack something; `any` and `mandate` need `mitglieder.beitraege` |
+| `former` | boolean | also people who left or died |
+| `age_from` | number? | lowest age, 0 to 150 |
+| `age_to` | number? | highest age, 0 to 150, not below `age_from` |
+| `birth_month` | number? | only people born in this month (1 to 12) with the consent "Birthday in lists" |
+| `sort_mode` | text | `name`, `number`, `city`, `status`, `age` or `birthday` (day of the year), a leading `-` reverses |
+| `group_by` | [ListGrouping](#listgrouping)? | Grouping, `null` for none |
+| `landscape` | boolean | PDF in landscape |
+
+### OwnListColumnIn
+
+A column in the body.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [ListColumnKind](#listcolumnkind) | what the column shows; every kind but `blank` and `field` once at most, every field as well |
+| `field_id` | UUID? | id from `…/register/fields`, required for `field` |
+| `label` | text? | heading, required for `blank`, at most 120 characters |
+
+### OwnListTableOut
+
+Response of `GET …/register/own-lists/{own_list_id}/table`: the list with the people of today.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | name of the list |
+| `columns` | list of text | column headings |
+| `rows` | list of lists of text | one list of text per row, as long as `columns`; an empty column has empty text |
+| `groups` | list of [OwnListGroupOut](#ownlistgroupout) | the groups, empty without a grouping. Somebody in two areas is in both |
+| `group_label` | text? | what the rows are grouped by, for example "Area" |
+| `note` | text? | what the list leaves out, `null` for nothing |
+| `missing` | list of text | as in [OwnListOut](#ownlistout) |
+| `on` | date? | the day, today |
+
+### OwnListGroupOut
+
+A group of the rows.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | heading of the group |
+| `count` | number | number of its rows; the groups follow each other in `rows` |
+
+### ListColumnKind
+
+What a column shows.
+
+| Value | Meaning |
+|---|---|
+| `number` | member number |
+| `name` | first and last name |
+| `first_name` | first name |
+| `last_name` | last name |
+| `street` | street |
+| `postal_code` | postal code |
+| `city` | city |
+| `birthday` | date of birth, only with consent |
+| `age` | age, only with consent |
+| `mobile` | mobile numbers, only when shared |
+| `phone` | landline numbers, only when shared |
+| `email` | e-mail addresses, only when shared |
+| `status` | all running statuses |
+| `areas` | running areas |
+| `functions` | running functions |
+| `instruments` | instruments |
+| `joined` | first day of the membership in the own club, empty when unknown |
+| `member_years` | full years of membership in the own club without breaks, with "mind." when a start is unknown |
+| `field` | a custom field (`field_id`) |
+| `blank` | empty column to fill in on paper |
+
+### ListGrouping
+
+What a list is grouped by.
+
+| Value | Meaning |
+|---|---|
+| `area` | area |
+| `status` | status |
+| `function` | function |
+| `instrument` | instrument |
+| `city` | city |
 
 ## Accounting
 
@@ -11425,6 +12191,8 @@ General settings of the books (#693). Answer of the routes `…/accounting/setup
 | `data_encryption_available` | boolean | `false` while `DATA_ENCRYPTION_KEY` is not set: IBANs cannot be stored |
 | `datev_client_number` | text? | Client number at DATEV, 1 to 5 digits, `null` without one |
 | `datev_consultant_number` | text? | Consultant number at DATEV, 4 to 7 digits, `null` without one |
+| `expense_sheet_footer` | text? | Footer of the blank sheet for expenses (#1429), a blank line starts the next of three columns |
+| `expense_sheet_note` | text? | Hint on that sheet, `null` for the built-in one |
 | `fiscal_year_start_month` | number | Month a fiscal year starts in, 1 to 12 |
 | `nonprofit` | boolean | whether the club is recognised as non-profit |
 | `second_approval_from` | decimal as text? | amount from which a claim needs a second approval (#699), `null` for never |
@@ -11441,6 +12209,8 @@ Body of `PATCH …/accounting/setup/settings`. Fields left out stay unchanged. `
 | `account_number_length` | number | Digits of every account number, 4 to 8; can only be changed without ledger accounts (`409`) |
 | `datev_client_number` | text? | Client number at DATEV, 1 to 5 digits, empty without one |
 | `datev_consultant_number` | text? | Consultant number at DATEV, 4 to 7 digits, empty without one |
+| `expense_sheet_footer` | text? | Footer of the blank sheet for expenses (#1429), a blank line starts the next of three columns, at most 1000 characters |
+| `expense_sheet_note` | text? | Hint on that sheet, at most 1000 characters, empty for the built-in one |
 | `fiscal_year_start_month` | number | Month a fiscal year starts in, 1 to 12 |
 | `nonprofit` | boolean | whether the club is recognised as non-profit |
 | `second_approval_from` | decimal as text? | amount from which a claim needs a second approval (#699), `null` for never (unlike with the other fields, `null` changes something here); an AI assistant must not send it |
@@ -12795,6 +13565,7 @@ What is known about a receipt, as the app keeps it offline. The entries it belon
 | `document_date` | date? | Date on the receipt |
 | `amount` | decimal as text? | Amount on the receipt |
 | `issuer` | text? | Issuer |
+| `waiting` | boolean | Whether the receipt still waits for an entry, by the same rule as `unlinked=true` of `GET …/accounting/documents`: no entry, no proposal, no imported statement and no donation names it (#1461). Missing on older servers |
 | `created_at` | timestamp | Created |
 | `updated_at` | timestamp | Last changed |
 

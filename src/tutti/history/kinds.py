@@ -7,12 +7,13 @@ imports nothing of the modules, so the module registry can use it.
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tutti.display_text import shown
 from tutti.history.anonymous import shown_recipient
-from tutti.i18n import N_
+from tutti.history.found import FindObjects, name_in
+from tutti.i18n import N_, _
 from tutti.stored_text import stored_label
 
 # Events every module may write, with their German names
@@ -29,6 +30,8 @@ CORE_EVENTS: dict[str, str] = {
     # The recipient member confirmed receipt and loan terms in the app (#421)
     "confirmed": N_("Empfang bestätigt"),
 }
+# Events written by tutti.loans; their details name the recipient, only what is lent has them
+LOAN_EVENTS = frozenset({"loaned", "extended", "returned", "written_off", "confirmed"})
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,11 @@ class HistoryKind:
     :param of_account: Whether the object belongs to the account and not to the group its events
         are stored with. Such a history stays with the club when the group leaves it (#1041).
     :param restricted: Fields of the details whose values need a permission of their own, by name.
-        The export of the core tells everybody else only that they changed (#1224).
+        The history and the export of the core tell everybody else only that they changed (#1224).
+    :param find_objects: Finds the objects of a page of the change log (#1458). Called with the
+        session, the group context, the kind and the ids; what is missing in the answer no longer
+        exists. One call must need the same few queries for one id and for a hundred.
+    :param name_in: Reads the name of an object that is gone from the details of its events.
     """
 
     key: str
@@ -81,6 +88,34 @@ class HistoryKind:
     core_events: tuple[str, ...] | None = None
     of_account: bool = False
     restricted: Mapping[str, str] = field(default_factory=dict)
+    find_objects: FindObjects | None = None
+    name_in: Callable[[Mapping[str, Any]], str] = name_in
+
+    def for_reader(self, can: Callable[[str], bool]) -> "HistoryKind":
+        """Hides the values the reader may not see (``restricted``).
+
+        :param can: Tells whether the reader holds a permission.
+        :return: This kind, or one that shows of such a field only that it changed.
+        """
+        hidden = {name for name, permission in self.restricted.items() if not can(permission)}
+        if not hidden:
+            return self
+        present = self.present
+
+        def without_values(event: str, data: Mapping[str, Any]) -> dict[str, Any]:
+            """Describes an event like ``present``, without the hidden values.
+
+            :param event: Stored event.
+            :param data: Stored details.
+            :return: The details to show.
+            """
+            result = present(event, data) if present is not None else dict(data)
+            return {
+                key: ["", _("geändert")] if key in hidden else value
+                for key, value in result.items()
+            }
+
+        return replace(self, present=without_values)
 
     def shown_data(self, event: str, data: Mapping[str, Any]) -> dict[str, Any]:
         """Describes the details of an event in the language of the request.

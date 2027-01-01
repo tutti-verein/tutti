@@ -1,0 +1,130 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Schreiben" of the committee (#1433, list_letters_page in letter_routes.py). Receives ``drafts`` and ``sent``
+   (letter_views.LetterRow), the filter (``q``, ``state``, ``chosen`` project, ``filtered``), ``projects`` (only for
+   readers of the organisation), ``letter_templates`` and ``base``. A reader without ``ausschuss.schreiben`` sees no button. #}
+{% extends "group_base.html" %}
+{% block content %}
+{% set can_write = ctx.can("ausschuss.schreiben") %}
+{% set page_url = base ~ "/letters" %}
+{% macro letter_li(row) %}
+<li class="nw-row">
+  <div class="nw-grow">
+    <a class="nw-touch-link" href="{{ page_url }}/{{ row.letter.id }}"><strong>{{ row.letter.subject }}</strong></a>
+    <small class="d-block nw-muted">{% if row.sent %}{{ _("Verschickt am %(day)s", day=row.letter.sent_on|date_de) }}{% else %}{{ _("Datum: %(day)s", day=row.letter.written_on|date_de) }}{% endif %}{% if row.project %} · {{ row.project }}{% endif %}</small>
+    <small class="d-block nw-muted">{% if row.names %}{{ _("An %(names)s", names=row.names) }}{% if row.more %} {{ ngettext("und %(num)s weiteren Empfänger", "und %(num)s weitere Empfänger", row.more) }}{% endif %}{% else %}{{ _("Ohne Empfänger") }}{% endif %}</small>
+  </div>
+  <span class="nw-badge {{ 'nw-badge-ok' if row.sent else 'nw-badge-muted' }}">{{ _("Verschickt") if row.sent else _("Entwurf") }}</span>
+</li>
+{% endmacro %}
+
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Schreiben") }}</h1>
+    <p>{{ _("Einladungen und Briefe im Design des Vereins.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/addresses"><i class="bi bi-person-rolodex" aria-hidden="true"></i> {{ _("Adressbuch") }}</a>
+    {% if can_write %}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-letter-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neues Schreiben") }}</button>
+    {% endif %}
+  </div>
+</div>
+
+{% if drafts or sent or filtered %}
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md">
+      <label class="form-label" for="letter-search">{{ _("Suche") }}</label>
+      <input class="form-control" type="search" id="letter-search" name="q" value="{{ q }}" maxlength="{{ max_name }}" placeholder="{{ _("Betreff, Text oder Empfänger") }}">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="letter-state">{{ _("Status") }}</label>
+      <select class="form-select" id="letter-state" name="state">
+        <option value="">{{ _("Alle Status") }}</option>
+        <option value="draft"{% if state == "draft" %} selected{% endif %}>{{ _("Entwurf") }}</option>
+        <option value="sent"{% if state == "sent" %} selected{% endif %}>{{ _("Verschickt") }}</option>
+      </select>
+    </div>
+    {% if projects %}
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="letter-project">{{ _("Projekt") }}</label>
+      <select class="form-select" id="letter-project" name="project">
+        <option value="">{{ _("Alle Projekte") }}</option>
+        {% for id, name in projects %}<option value="{{ id }}"{% if id == chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+{% if drafts %}
+<section class="nw-section">
+  <h2>{{ _("Entwürfe") }}</h2>
+  <ul class="nw-list">{% for row in drafts %}{{ letter_li(row) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% if sent %}
+<section class="nw-section">
+  <h2>{{ _("Verschickt") }}</h2>
+  <ul class="nw-list">{% for row in sent %}{{ letter_li(row) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% if not drafts and not sent %}
+<div class="nw-empty mt-3">
+  <i class="bi bi-envelope-paper" aria-hidden="true"></i>
+  {% if filtered %}
+  <strong>{{ _("Kein Schreiben gefunden.") }}</strong>
+  {% else %}
+  <strong>{{ _("Noch keine Schreiben.") }}</strong>
+  <p>{{ _("Schreibe zum Beispiel eine Einladung an befreundete Vereine. Das verschickte PDF bleibt hier abgelegt.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="modal fade" id="new-letter-modal" tabindex="-1" aria-labelledby="new-letter-heading" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-letter-heading">{{ _("Neues Schreiben") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-letter-template">{{ _("Vorlage") }}</label>
+          <select class="form-select" id="new-letter-template" name="template" aria-describedby="new-letter-template-help">
+            <option value="">{{ _("Ohne Vorlage") }}</option>
+            {% for each in letter_templates %}<option value="{{ each.id }}">{{ each.name }}</option>{% endfor %}
+          </select>
+          <p class="form-text" id="new-letter-template-help">{% if ctx.can("ausschuss.vorlagen") %}{{ _("Vorlagen, Absender und Fußzeile pflegst du in der Verwaltung unter „Briefvorlagen“.") }}{% else %}{{ _("Vorlagen, Absender und Fußzeile stehen in der Verwaltung unter „Briefvorlagen“.") }}{% endif %}</p>
+        </div>
+        {% if projects %}
+        <div class="mb-3">
+          <label class="form-label" for="new-letter-project">{{ _("Projekt") }}</label>
+          <select class="form-select" id="new-letter-project" name="project" aria-describedby="new-letter-project-help">
+            <option value="">{{ _("Keins") }}</option>
+            {% for id, name in projects %}<option value="{{ id }}"{% if id == chosen %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+          <p class="form-text" id="new-letter-project-help">{{ _("Name, Tag und Ort des Projekts kommen in den Text der Vorlage, und das Schreiben ist beim Projekt zu finden.") }}</p>
+        </div>
+        {% endif %}
+        <div>
+          <label class="form-label" for="new-letter-subject">{{ _("Betreff") }}</label>
+          <input class="form-control" id="new-letter-subject" name="subject" maxlength="{{ max_name }}" autocomplete="off" aria-describedby="new-letter-subject-help">
+          <p class="form-text" id="new-letter-subject-help">{{ _("Leer gilt der Betreff der Vorlage.") }}</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Weiter zum Text") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

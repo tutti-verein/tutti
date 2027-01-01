@@ -8,13 +8,17 @@ sync delivers a person as a whole sheet, so a change of what the sheet shows ren
 - its contacts, status, area and function periods, instruments, consents and custom field values
   (insert, update and delete of such a row);
 - a value of the lists "Status", "Bereiche" and "Funktionen" that is renamed renumbers every
-  person that holds a period of it.
+  person that holds a period of it;
+- the profile picture of the linked login, where it stands in for a photo of the card index
+  (#1425);
+- a guardian: a relation of a guardian kind that comes or goes, a kind that gets or loses the
+  flag, a guardian who is deleted. The number goes to the person who has the guardian (#1425).
 
 The sheet shows more, which it only computes from these rows on delivery (age, minor, main status,
-active years) or reads from another table (the name of a linked login or an instrument). Those
-change on delivery, not with a number: an app that wants a new age asks for a full sync, or the
-person is renumbered by the next change. The name of a login and the name of an instrument are
-not followed.
+active years, a guardian who is no longer missing on the 18th birthday) or reads from another table
+(the name of a linked login or an instrument). Those change on delivery, not with a number: an app
+that wants a new age asks for a full sync, or the person is renumbered by the next change. The name
+of a login and the name of an instrument are not followed.
 
 Deleting a person through the session leaves a ``RegisterSyncDeletion`` with a number of its own;
 its rows go with the database cascade and fire no event of their own, which the check for a missing
@@ -25,7 +29,7 @@ person in ``mark_person`` covers. Rows must be written through the session (the 
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Connection, event, select, update
+from sqlalchemy import Connection, event, inspect, select, update
 from sqlalchemy.orm import Session
 
 from tutti.change_seq import has_changes
@@ -39,9 +43,12 @@ from tutti.models import (
     RegisterFunctionPeriod,
     RegisterInstrument,
     RegisterPerson,
+    RegisterRelation,
     RegisterStatusPeriod,
     RegisterSyncDeletion,
     RegisterValue,
+    User,
+    ValueKind,
 )
 from tutti.models.base import utc_now
 
@@ -105,11 +112,56 @@ def holders(connection: Connection, target: RegisterValue | RegisterField) -> se
     if isinstance(target, RegisterField):
         query = select(RegisterFieldValue.person_id).where(RegisterFieldValue.field_id == target.id)
         return set(connection.execute(query).scalars())
+    if target.kind == ValueKind.RELATION:
+        # The sheet shows no relation, only whether a guardian is missing
+        if not inspect(target).attrs.guardian.history.has_changes():
+            return set()
+        query = select(RegisterRelation.person_b_id).where(
+            RegisterRelation.kind_value_id == target.id
+        )
+        return set(connection.execute(query).scalars())
     found: set[uuid.UUID] = set()
     for table in VALUE_PERIODS:
         query = select(table.person_id).where(table.value_id == target.id)
         found.update(connection.execute(query).scalars())
     return found
+
+
+def wards(connection: Connection, person_id: uuid.UUID) -> set[uuid.UUID]:
+    """Finds the people somebody is guardian of.
+
+    :param connection: Connection of the flush.
+    :param person_id: The guardian.
+    :return: Their ids.
+    """
+    query = (
+        select(RegisterRelation.person_b_id)
+        .join(RegisterValue, RegisterValue.id == RegisterRelation.kind_value_id)
+        .where(RegisterRelation.person_a_id == person_id, RegisterValue.guardian.is_(True))
+    )
+    return set(connection.execute(query).scalars())
+
+
+def shown_with_picture(connection: Connection, user: User) -> list[uuid.UUID]:
+    """Finds the people whose sheet shows the profile picture of a login, when it changed.
+
+    :param connection: Connection of the flush.
+    :param user: The login being flushed.
+    :return: Their ids, club by club so that everybody takes the accounts in the same order. Empty
+        when the picture is the same as before or a photo of the card index comes first.
+    """
+    attributes = inspect(user).attrs
+    if not (
+        attributes.picture_sha256.history.has_changes()
+        or attributes.picture_type.history.has_changes()
+    ):
+        return []
+    query = (
+        select(RegisterPerson.id)
+        .where(RegisterPerson.user_id == user.id, RegisterPerson.photo_key.is_(None))
+        .order_by(RegisterPerson.account_id, RegisterPerson.id)
+    )
+    return list(connection.execute(query).scalars())
 
 
 def mark_person(connection: Connection, person_id: uuid.UUID) -> None:
@@ -150,6 +202,17 @@ def _person_updated(mapper, connection, target: RegisterPerson) -> None:  # noqa
     """
     if has_changes(target):
         mark_person(connection, target.id)
+
+
+def _guardian_leaves(mapper, connection, target: RegisterPerson) -> None:  # noqa: ANN001
+    """Numbers the people a deleted person is guardian of, the database removes the relations.
+
+    :param mapper: Mapper of ``RegisterPerson``.
+    :param connection: Connection of the flush.
+    :param target: The person about to be deleted.
+    """
+    for person_id in sorted(wards(connection, target.id)):
+        mark_person(connection, person_id)
 
 
 def _person_deleted(mapper, connection, target: RegisterPerson) -> None:  # noqa: ANN001
@@ -194,8 +257,36 @@ def _part_updated(mapper, connection, target) -> None:  # noqa: ANN001
         mark_person(connection, target.person_id)
 
 
+def _relation_changed(mapper, connection, target: RegisterRelation) -> None:  # noqa: ANN001
+    """Numbers the person who gets or loses a guardian.
+
+    :param mapper: Mapper of ``RegisterRelation``.
+    :param connection: Connection of the flush.
+    :param target: The new or removed relation.
+    """
+    # Locked, so whoever changes the flag meanwhile is either seen here or sees this relation
+    query = (
+        select(RegisterValue.guardian)
+        .where(RegisterValue.id == target.kind_value_id)
+        .with_for_update(read=True)
+    )
+    if connection.execute(query).scalar():
+        mark_person(connection, target.person_b_id)
+
+
+def _picture_changed(mapper, connection, target: User) -> None:  # noqa: ANN001
+    """Numbers the people who are shown with the profile picture of a login.
+
+    :param mapper: Mapper of ``User``.
+    :param connection: Connection of the flush.
+    :param target: The changed login.
+    """
+    for person_id in shown_with_picture(connection, target):
+        mark_person(connection, person_id)
+
+
 def _value_renamed(mapper, connection, target: RegisterValue) -> None:  # noqa: ANN001
-    """Numbers every person that holds a period of a value whose name changed.
+    """Numbers every person whose sheet shows a value that changed (``holders``).
 
     :param mapper: Mapper of ``RegisterValue``.
     :param connection: Connection of the flush.
@@ -234,7 +325,11 @@ def _field_updated(mapper, connection, target: RegisterField) -> None:  # noqa: 
 
 event.listen(RegisterPerson, "after_insert", _person_inserted)
 event.listen(RegisterPerson, "after_update", _person_updated)
+event.listen(RegisterPerson, "before_delete", _guardian_leaves)
 event.listen(RegisterPerson, "after_delete", _person_deleted)
+event.listen(RegisterRelation, "after_insert", _relation_changed)
+event.listen(RegisterRelation, "after_delete", _relation_changed)
+event.listen(User, "after_update", _picture_changed)
 for _table in SHEET_PARTS:
     event.listen(_table, "after_insert", _part_changed)
     event.listen(_table, "after_update", _part_updated)

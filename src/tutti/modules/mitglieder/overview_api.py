@@ -77,15 +77,18 @@ class UpcomingOut(ResponseModel):
 class RegisterListOut(ResponseModel):
     """One list of the board as a table of text, as the page, the CSV and the PDF show it."""
 
-    kind: Literal["address", "phone", "birthdays", "anniversaries", "areas", "report"] = Field(
-        description="`address`, `phone`, `birthdays`, `anniversaries`, `areas` or `report`"
+    kind: Literal[
+        "address", "phone", "birthdays", "round_birthdays", "anniversaries", "areas", "report"
+    ] = Field(
+        description="`address`, `phone`, `birthdays`, `round_birthdays`, `anniversaries`, "
+        "`areas` or `report`"
     )
     title: str
     columns: list[str] = Field(description="Column headings")
     rows: list[list[str]] = Field(description="One list of text per row, as long as `columns`")
     note: OptionalText = Field(description="What the list leaves out; `null` for nothing")
     starts_on: date | None = Field(
-        description="First day of the period, only for birthdays and anniversaries"
+        description="First day of the period, only for the birthdays and anniversaries"
     )
     ends_on: date | None = Field(description="Last day of the period")
     on: date | None = Field(description="Reference day of the filters")
@@ -155,6 +158,7 @@ def get_list(
     on: date | None = None,
     starts_on: date | None = None,
     ends_on: date | None = None,
+    year: Annotated[int | None, Query(ge=lists.MIN_YEAR, le=lists.MAX_YEAR)] = None,
 ) -> RegisterListOut:
     """Builds one list of the board.
 
@@ -169,6 +173,7 @@ def get_list(
     :param on: Reference day of the filters, today when left out.
     :param starts_on: First day of the period, for birthdays and anniversaries.
     :param ends_on: Last day of the period.
+    :param year: Calendar year of the round birthdays, the one of ``on`` when left out.
     :return: The table.
     :raises ApiError: 404 for an unknown kind, 422 for a period out of reach.
     """
@@ -188,6 +193,7 @@ def get_list(
             ),
             starts_on,
             ends_on,
+            year,
         )
     except service.RegisterPersonError as error:
         raise refusal(error.status, error) from error

@@ -28,11 +28,17 @@ from tutti.access import load_group_context
 from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role
 from tutti.i18n import reset_language, set_language
-from tutti.models import CommitteeMeeting, Group, MeetingStatus, Role
+from tutti.models import AttendanceStatus, CommitteeMeeting, Group, MeetingStatus, Role
 from tutti.modules.ausschuss.access import CONFIDENTIAL, READ
 from tutti.modules.ausschuss.common import Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
-from tutti.modules.ausschuss.meetings import close_meeting
+from tutti.modules.ausschuss.meetings import (
+    close_meeting,
+    expect_seats,
+    remove_attendance,
+    set_attendance,
+)
+from tutti.modules.ausschuss.offices import OfficeValues, create_office
 from tutti.modules.ausschuss.pdf import (
     ConfidentialRequired,
     PdfOptions,
@@ -563,3 +569,42 @@ def test_the_agenda_names_the_line_up_of_the_meeting_day(
 
     text = text_of(content)
     assert "Damals Dabei" in text and "Heute Neu" not in text
+
+
+def test_the_agenda_invites_the_people_of_the_attendance_list(
+    db_session: Session, settings: Settings, group: Group, plain_ctx
+) -> None:
+    """With offices only members of the committee are invited, not the auditors (#1452)."""
+    offices = {
+        name: create_office(db_session, group, OfficeValues(name, in_committee=belongs)).id
+        for name, belongs in (("Kassier", True), ("Kassenprüfer", False))
+    }
+    for name, office_id in (
+        ("Kira Kasse", offices["Kassier"]),
+        ("Paul Prüfer", offices["Kassenprüfer"]),
+        ("Ohne Amt", None),
+    ):
+        create_seat(db_session, group, SeatValues(Person(name=name), office_id=office_id))
+    meeting = make_committee_meeting(db_session, group, date(2027, 6, 1))
+    db_session.commit()
+
+    def shown() -> set[str]:
+        """Reads which of the people the agenda names."""
+        content, _name = agenda_pdf(
+            db_session, plain_ctx, meeting, confidential=False, settings=settings
+        )
+        text = text_of(content)
+        names = ("Kira Kasse", "Paul Prüfer", "Ohne Amt", "Gerda Gast")
+        assert all(text.count(name) <= 1 for name in names)
+        return {name for name in names if name in text}
+
+    # Without a list, as an imported meeting, the committee of that day
+    assert shown() == {"Kira Kasse"}
+    [expected] = expect_seats(db_session, group, meeting)
+    assert expected.name == "Kira Kasse" and shown() == {"Kira Kasse"}
+    # Added by hand and taken off the list
+    for name in ("Paul Prüfer", "Gerda Gast"):
+        set_attendance(db_session, group, meeting, Person(name=name), AttendanceStatus.GUEST)
+    assert shown() == {"Kira Kasse", "Paul Prüfer", "Gerda Gast"}
+    remove_attendance(db_session, expected)
+    assert shown() == {"Paul Prüfer", "Gerda Gast"}

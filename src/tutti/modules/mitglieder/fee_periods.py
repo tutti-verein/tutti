@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 
+from tutti.i18n import _l
 from tutti.models import FeeRhythm, RegisterFeeKind
 
 # Months of a period by rhythm
@@ -19,6 +20,12 @@ MONTHS = {
     FeeRhythm.HALF_YEARLY: 6,
     FeeRhythm.QUARTERLY: 3,
     FeeRhythm.MONTHLY: 1,
+}
+RHYTHM_LABELS = {
+    FeeRhythm.YEARLY: _l("jährlich"),
+    FeeRhythm.HALF_YEARLY: _l("halbjährlich"),
+    FeeRhythm.QUARTERLY: _l("vierteljährlich"),
+    FeeRhythm.MONTHLY: _l("monatlich"),
 }
 
 

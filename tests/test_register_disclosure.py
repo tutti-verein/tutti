@@ -277,7 +277,7 @@ def test_committee_birthdays_are_found_by_name_and_day_in_one_group(db_session: 
 
     data, missing = collected(db_session, group, person)
     assert "committee_birthdays" not in data
-    assert "Ausschuss: Geburtstage, Protokolle und Themen" in missing
+    assert "Ausschuss: Geburtstage, Protokolle, Themen und Schreiben" in missing
 
     person.birth_date = None
     db_session.commit()

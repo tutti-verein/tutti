@@ -23,6 +23,7 @@ from tutti.access import GroupContext
 from tutti.background import BackgroundWorker
 from tutti.config import Settings
 from tutti.groups.accounts import remaining_group
+from tutti.history.service import suspended
 from tutti.i18n import N_, _l
 from tutti.models import (
     Group,
@@ -52,6 +53,7 @@ from tutti.modules.mitglieder.fee_accounting import SOURCES as FEE_SOURCES
 from tutti.modules.mitglieder.history import PERSON_HISTORY_KIND
 from tutti.modules.mitglieder.lineup import suggested_instruments
 from tutti.modules.mitglieder.membership_sync import adopt_group_members, sync_login
+from tutti.modules.mitglieder.recorded import RECORDED, RECORDED_KINDS
 from tutti.modules.mitglieder.register import ensure_default_values, ensure_non_member_statuses
 from tutti.modules.mitglieder.stats import (
     STAT_FIGURES,
@@ -79,13 +81,16 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.mitglieder.fee_run_routes import router as fee_run_router
     from tutti.modules.mitglieder.field_routes import router as field_router
     from tutti.modules.mitglieder.field_routes import values_router as field_values_router
+    from tutti.modules.mitglieder.honorary_routes import router as honorary_status_router
     from tutti.modules.mitglieder.honour_routes import catalogue_router as honour_catalogue_router
     from tutti.modules.mitglieder.honour_routes import person_router as honour_person_router
     from tutti.modules.mitglieder.honour_routes import router as honour_router
+    from tutti.modules.mitglieder.joining_form_routes import router as joining_form_router
     from tutti.modules.mitglieder.label_routes import router as label_router
     from tutti.modules.mitglieder.lineup_routes import router as lineup_router
     from tutti.modules.mitglieder.link_routes import router as link_router
     from tutti.modules.mitglieder.list_routes import router as list_router
+    from tutti.modules.mitglieder.own_list_routes import router as own_list_router
     from tutti.modules.mitglieder.people_routes import router as people_router
     from tutti.modules.mitglieder.period_routes import router as period_router
     from tutti.modules.mitglieder.photo_routes import router as photo_router
@@ -112,6 +117,7 @@ def _load_routers() -> list[APIRouter]:
         honour_router,
         honour_catalogue_router,
         honour_person_router,
+        honorary_status_router,
         qualification_router,
         qualification_person_router,
         teacher_router,
@@ -124,6 +130,9 @@ def _load_routers() -> list[APIRouter]:
         sheet_pdf_router,
         disclosure_router,
         label_router,
+        joining_form_router,
+        # ``lists/own/…`` before ``lists/{list_kind}``
+        own_list_router,
         list_router,
         people_router,
         link_router,
@@ -193,12 +202,16 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.mitglieder.fees_api import settings_router as fee_settings_router
     from tutti.modules.mitglieder.fields_api import router as fields_router
     from tutti.modules.mitglieder.fields_api import values_router as field_values_router
+    from tutti.modules.mitglieder.honorary_api import router as honorary_router
     from tutti.modules.mitglieder.honours_api import due_router as honour_due_router
     from tutti.modules.mitglieder.honours_api import person_router as honour_person_router
     from tutti.modules.mitglieder.honours_api import router as honour_catalogue_router
+    from tutti.modules.mitglieder.honours_api import settings_router as honour_settings_router
+    from tutti.modules.mitglieder.joining_form_api import router as joining_form_router
     from tutti.modules.mitglieder.lineup_api import router as lineup_router
     from tutti.modules.mitglieder.link_api import router as link_router
     from tutti.modules.mitglieder.overview_api import router as overview_router
+    from tutti.modules.mitglieder.own_lists_api import router as own_lists_router
     from tutti.modules.mitglieder.people_api import router as people_router
     from tutti.modules.mitglieder.periods_api import router as periods_router
     from tutti.modules.mitglieder.photos_api import router as photos_router
@@ -229,18 +242,22 @@ def _load_api_routers() -> list[APIRouter]:
         fields_router,
         honour_catalogue_router,
         honour_due_router,
+        honour_settings_router,
+        honorary_router,
         link_router,
         admission_router,
         photos_router,
         relations_router,
         sync_router,
         overview_router,
+        own_lists_router,
         qualification_router,
         qualification_person_router,
         teacher_router,
         honour_person_router,
         fee_kind_router,
         fee_settings_router,
+        joining_form_router,
         fee_run_router,
         fee_charge_router,
         fee_person_router,
@@ -267,8 +284,11 @@ def _on_enable(db: Session, group: Group) -> None:
     :param db: Database session.
     :param group: The group that switched the module on; its account is the club.
     """
-    ensure_default_values(db, group.account)
-    ensure_non_member_statuses(db, group.account)
+    # That the module is on stands in the change log, not each value it brings along (#1458)
+    db.flush()
+    with suspended(db):
+        ensure_default_values(db, group.account)
+        ensure_non_member_statuses(db, group.account)
     adopt_group_members(db, group)
 
 
@@ -423,6 +443,15 @@ def _workers(factory: sessionmaker[Session], settings: Settings) -> Sequence[Bac
     return [RegisterSyncWorker(factory, settings)]
 
 
+# Who looked at bank data (#724), for the board
+BANK_LOG_ENTRY = NavEntry(
+    "mitglieder-bank-log",
+    _l("Bankzugriffe"),
+    "journal-text",
+    "/register/bank-log",
+    permission=PROTOCOL,
+)
+
 MODULE = ModuleSpec(
     key="mitglieder",
     label=_l("Mitgliederverwaltung"),
@@ -479,6 +508,8 @@ MODULE = ModuleSpec(
     nav=(
         NavEntry("mitglieder", _l("Übersicht"), "grid", "/register", exact=True),
         NavEntry("mitglieder-people", _l("Mitglieder"), "people", "/register/people"),
+        # The lists and forms to print (#723), used every week and so an entry of their own (#1437)
+        NavEntry("mitglieder-lists", _l("Listen"), "list-ul", "/register/lists"),
         # Honours falling due in a year (#717)
         NavEntry("mitglieder-honours", _l("Ehrungen"), "award", "/register/honours"),
         # Qualifications and proofs that end soon (#718)
@@ -550,14 +581,15 @@ MODULE = ModuleSpec(
             "/register/fee-kinds",
             permission=SETUP,
         ),
-        # Who looked at bank data (#724), for the board
+        # The declaration of joining on paper, for each legal entity (#1429)
         NavEntry(
-            "mitglieder-bank-log",
-            _l("Bankzugriffe"),
-            "journal-text",
-            "/register/bank-log",
-            permission=PROTOCOL,
+            "mitglieder-joining-forms",
+            _l("Beitrittserklärung"),
+            "file-earmark-person",
+            "/register/joining-forms",
+            permission=SETUP,
         ),
+        BANK_LOG_ENTRY,
         # The honours a club hands out and their rules (#717)
         NavEntry(
             "mitglieder-honour-catalog",
@@ -594,6 +626,14 @@ MODULE = ModuleSpec(
             description=_l("Liste mit Suche und Filtern, Stammblatt jedes Mitglieds."),
             area="mitglieder",
             key="mitglieder-people",
+        ),
+        OverviewTile(
+            _l("Listen"),
+            "/register/lists",
+            icon="list-ul",
+            description=_l("Adressen, Telefon, Geburtstage und Formulare zum Ausdrucken."),
+            area="mitglieder",
+            key="mitglieder-lists",
         ),
         # Every menu entry has a tile (#856)
         OverviewTile(
@@ -640,7 +680,9 @@ MODULE = ModuleSpec(
     table_schemas=TABLE_SCHEMAS,
     export_permission=SETUP,
     export_rights=(WRITE, PROTOCOL, FEES),
-    history_kinds=(PERSON_HISTORY_KIND,),
+    history_kinds=(PERSON_HISTORY_KIND, *RECORDED_KINDS),
+    recorded=RECORDED,
+    separate_logs=(BANK_LOG_ENTRY,),
     account_transfer=ACCOUNT_TRANSFER,
     on_enable=_on_enable,
     on_disable=_on_disable,

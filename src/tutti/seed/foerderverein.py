@@ -50,7 +50,7 @@ from tutti.modules.buchhaltung.ledgers import load_chart
 from tutti.modules.buchhaltung.money_accounts import create_money_account
 from tutti.modules.buchhaltung.setup import set_vat_status
 from tutti.modules.buchhaltung.years import create_fiscal_year, set_opening_balance
-from tutti.modules.mitglieder import fee_preview, fee_runs, fees
+from tutti.modules.mitglieder import fee_preview, fee_runs, fees, joining_form
 from tutti.modules.mitglieder.access import FEES, READ
 
 NAME = "Vorstand Förderverein"
@@ -59,6 +59,8 @@ IBAN = "DE21500500009876543210"
 OPENING = Decimal("3180.40")
 CREDITOR = "DE71ZZZ00000012345"
 FEE_KIND = "Beitrag Förderverein"
+# On its declaration of joining (#1429)
+ADDRESS = "Musterweg 1\n12345 Beispielstadt"
 # Who of the club runs the association as well, with the key of a further standard role
 PEOPLE = (("Lena Beispiel", "board"), ("Paul Klang", "kassier"), ("Rita Zug", "kassenpruefer"))
 # Days before today, whether it came in, amount, ledger account, text, counterparty and why there
@@ -144,6 +146,8 @@ def seed_friends_fees(db: Session, settings: Settings, club: Group, friends: Gro
     """
     account_id, books_id, base = club.account_id, friends.books_id, today()
     fees.set_creditor_id(db, account_id, CREDITOR, books_id)
+    entity = joining_form.find_form_entity(db, account_id, books_id)
+    joining_form.change_form(db, account_id, entity, {"address": ADDRESS, "as_of": "Januar 2027"})
     if data_crypto.available(settings):
         fees.set_club_account(db, settings, account_id, {"iban": IBAN}, books_id)
     kind = RegisterFeeKind(

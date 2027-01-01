@@ -1,0 +1,180 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one letter (#1433, show_letter in letter_routes.py). Receives ``letter``, ``sent``, ``project`` (name, only for
+   readers of the organisation), ``recipients`` (letter_views.RecipientRow), ``open_points`` (texts of placeholders without
+   a value), ``addresses`` (entries of the address book not chosen yet), ``can_write``, ``can_delete``, the limits, ``base``,
+   ``page`` and ``history_url``. letter-share.js shows the buttons "Teilen" where the device can share a file. #}
+{% extends "group_base.html" %}
+{% set page_title = letter.subject %}
+{% from "_back.html" import back_link %}
+{% from "address_book/_fields.html" import contact_fields with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/letter-share.js') }}" defer></script>{% if can_write and not sent %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set changeable = can_write and not sent %}
+{# The PDF of the whole letter: of its only recipient by name, else all in one file #}
+{% set whole_name = recipients[0].filename if recipients|length == 1 else (letter.subject ~ ".pdf") %}
+{% set whole_subject = recipients[0].subject if recipients|length == 1 else letter.subject %}
+{% macro share_button(url, filename, subject, name="", small=false) %}
+<button type="button" class="btn {{ 'btn-sm ' if small }}btn-outline-secondary" data-letter-share="{{ url }}" data-filename="{{ filename }}" data-title="{{ subject }}" data-again="{{ _("PDF ist bereit, noch einmal tippen") }}" data-failed="{{ _("Teilen ging nicht. Lade das PDF herunter und hänge es selbst an.") }}" hidden><i class="bi bi-share" aria-hidden="true"></i> <span data-label>{{ _("Teilen") }}</span>{% if name %}<span class="visually-hidden"> {{ name }}</span>{% endif %}</button>
+{% endmacro %}
+{{ back_link(base ~ "/letters", _("Schreiben")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ letter.subject }}</h1>
+    <p>
+      <span class="nw-badge {{ 'nw-badge-ok' if sent else 'nw-badge-muted' }}">{{ _("Verschickt am %(day)s", day=letter.sent_on|date_de) if sent else _("Entwurf") }}</span>
+      {% if project %}<a class="nw-touch-link" href="/g/{{ ctx.group.slug }}/organisation/projects/{{ letter.link_id }}"><i class="bi bi-calendar3" aria-hidden="true"></i>&nbsp;{{ project }}</a>{% endif %}
+    </p>
+  </div>
+  <div class="nw-actions">
+    {{ share_button(page ~ "/pdf", whole_name, whole_subject) }}
+    <a class="btn btn-outline-secondary" href="{{ page }}/pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF ansehen") }}</a>
+    {% if changeable %}<a class="btn btn-primary" href="{{ page }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Text bearbeiten") }}</a>{% endif %}
+  </div>
+</div>
+<p class="alert alert-warning" role="status" data-letter-share-message hidden></p>
+
+{% if open_points %}
+<div class="alert alert-warning" role="note"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  {{ _("Im Schreiben stehen noch Platzhalter ohne Wert: %(names)s. Ergänze sie im Text oder beim Empfänger.", names=open_points|join(", ")) }}
+</div>
+{% endif %}
+
+<section class="nw-section" id="recipients">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+    <h2 class="mb-0">{{ _("Empfänger") }}{% if recipients %} <span class="nw-badge nw-badge-muted">{{ recipients|length }}</span>{% endif %}</h2>
+    {% if changeable %}
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#recipient-modal" data-action="{{ page }}/recipients" data-heading="{{ _("Empfänger eintragen") }}" data-parts="remember"><i class="bi bi-pencil-square" aria-hidden="true"></i> {{ _("Eintragen") }}</button>
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#book-modal"><i class="bi bi-person-rolodex" aria-hidden="true"></i> {{ _("Aus dem Adressbuch") }}</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if recipients %}
+  <ul class="nw-list">
+    {% for each in recipients %}
+    <li class="nw-row nw-setup-row">
+      <div class="nw-grow">
+        <strong>{{ each.row.name }}</strong>
+        {% if each.row.contact_person %}<small class="d-block nw-muted">{{ each.row.contact_person }}</small>{% endif %}
+        {% if each.row.address %}<small class="d-block nw-muted">{{ each.row.address.split("\n")|join(", ") }}</small>{% else %}<small class="d-block nw-muted">{{ _("Ohne Anschrift") }}</small>{% endif %}
+        {% if each.row.email %}<small class="d-block nw-muted">{{ each.row.email }}</small>{% endif %}
+      </div>
+      <div class="nw-setup-row-actions">
+        {% if recipients|length > 1 %}
+        {{ share_button(page ~ "/pdf?recipient=" ~ each.row.id, each.filename, each.subject, each.row.name, small=true) }}
+        <a class="btn btn-sm btn-outline-secondary" href="{{ page }}/pdf?recipient={{ each.row.id }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}<span class="visually-hidden"> {{ each.row.name }}</span></a>
+        {% endif %}
+        {% if each.mailto %}<a class="btn btn-sm btn-outline-secondary" href="{{ each.mailto }}"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("E-Mail") }}<span class="visually-hidden"> {{ each.row.name }}</span></a>{% endif %}
+        {% if changeable %}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#recipient-modal" data-action="{{ page }}/recipients/{{ each.row.id }}" data-heading="{{ _("Empfänger ändern") }}" data-values="{{ each.values|tojson|forceescape }}" data-parts="{{ 'book' if each.row.address_id }}" aria-label="{{ _("%(name)s ändern", name=each.row.name) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <form method="post" action="{{ page }}/recipients/{{ each.row.id }}/delete">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s aus dem Schreiben nehmen", name=each.row.name) }}" title="{{ _("Entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="form-text">{% if recipients|length > 1 %}{{ _("Jeder Empfänger bekommt ein eigenes Schreiben mit Anschrift und Anrede. „PDF ansehen“ oben enthält alle hintereinander, zum Drucken.") }} {% endif %}{% if recipients|selectattr("mailto")|list %}{{ _("Tutti verschickt nichts selbst: „E-Mail“ öffnet eine neue Nachricht in deinem Mailprogramm, das PDF hängst du an.") }}{% else %}{{ _("Tutti verschickt nichts selbst.") }}{% endif %}</p>
+  {% else %}
+  <p class="nw-muted">{{ _("Ohne Empfänger ist es ein Blatt ohne Anschrift, zum Beispiel für einen Aushang.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section">
+  <h2>{{ _("Text") }}</h2>
+  <div class="nw-card nw-prep">
+    <p class="nw-muted">{% if letter.place %}{{ letter.place }}, {% endif %}{{ letter.written_on|date_de }}</p>
+    {% if letter.salutation %}<p>{{ letter.salutation }}</p>{% endif %}
+    {% if letter.body %}{{ letter.body|markdown }}{% else %}<p class="nw-muted">{{ _("Noch kein Text.") }}</p>{% endif %}
+    {% if letter.closing %}<p>{{ letter.closing }}</p>{% endif %}
+    {% if letter.signer %}<p class="mb-0">{{ letter.signer }}{% if letter.signer_role %}<br><small class="nw-muted">{{ letter.signer_role }}</small>{% endif %}</p>{% endif %}
+  </div>
+</section>
+
+<div class="nw-actions mt-4">
+  <a class="btn btn-outline-secondary" href="{{ page }}?history=1#verlauf"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Verlauf") }}</a>
+  {% if can_delete %}
+  <form method="post" action="{{ page }}/delete" data-confirm="{{ _("Schreiben „%(name)s“ mit dem abgelegten PDF wirklich löschen?", name=letter.subject) if sent else _("Entwurf „%(name)s“ wirklich löschen?", name=letter.subject) }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+  </form>
+  {% endif %}
+  {% if can_write %}
+  <form method="post" action="{{ page }}/copy">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-secondary"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Kopieren") }}</button>
+  </form>
+  {% endif %}
+  {% if changeable %}
+  <form method="post" action="{{ page }}/mark-sent" data-confirm="{{ _("Als verschickt markieren? Das PDF wird abgelegt, und das Schreiben lässt sich danach nicht mehr ändern.") }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-primary"><i class="bi bi-send-check" aria-hidden="true"></i> {{ _("Als verschickt markieren") }}</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+
+{% if changeable %}
+<div class="modal fade" id="recipient-modal" tabindex="-1" aria-labelledby="recipient-heading" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/recipients">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="recipient-heading">{{ _("Empfänger eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="alert alert-info" role="note" data-part="book" hidden>{{ _("Die Änderung gilt nur für dieses Schreiben. Spätere Änderungen im Adressbuch kommen danach nicht mehr hier an.") }}</p>
+        {{ contact_fields("recipient") }}
+        <div class="form-check" data-part="remember">
+          <input class="form-check-input" type="checkbox" id="recipient-remember" name="remember" value="1">
+          <label class="form-check-label" for="recipient-remember">{{ _("Auch ins Adressbuch aufnehmen") }}</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="book-modal" tabindex="-1" aria-labelledby="book-heading" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/recipients/from-book">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="book-heading">{{ _("Aus dem Adressbuch") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if addresses %}
+        <fieldset>
+          <legend class="visually-hidden">{{ _("Einträge") }}</legend>
+          {% for each in addresses %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="book-{{ each.id }}" name="address" value="{{ each.id }}">
+            <label class="form-check-label" for="book-{{ each.id }}">{{ each.name }}{% if each.contact_person %} <small class="nw-muted">{{ each.contact_person }}</small>{% endif %}</label>
+          </div>
+          {% endfor %}
+        </fieldset>
+        {% else %}
+        <p class="mb-0">{% if recipients %}{{ _("Im Adressbuch steht niemand, der noch fehlt.") }}{% else %}{{ _("Das Adressbuch ist noch leer.") }}{% endif %} <a href="/g/{{ ctx.group.slug }}/addresses">{{ _("Zum Adressbuch") }}</a></p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        {% if addresses %}<button type="submit" class="btn btn-primary">{{ _("Übernehmen") }}</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

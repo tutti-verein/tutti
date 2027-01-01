@@ -33,6 +33,7 @@ from typing import Any
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
+from tutti.history.found import named_in_group
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import is_suspended, jsonable, record_event
 from tutti.i18n import _, _l, ngettext
@@ -150,6 +151,7 @@ HISTORY_KIND = HistoryKind(
     present=present_setlist_event,
     # A setlist is never lent, so the loan events stay out of the filter
     core_events=("created", "updated", "deleted", "correction"),
+    find_objects=named_in_group(Setlist.name, "/setlists/{}"),
 )
 
 

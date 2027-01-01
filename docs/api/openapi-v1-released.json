@@ -2453,6 +2453,26 @@
        }
       ]
      },
+     "expense_sheet_footer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expense_sheet_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "fiscal_year_start_month": {
       "type": "integer"
      },
@@ -2504,6 +2524,8 @@
      "datev_client_number",
      "account_number_length",
      "second_approval_from",
+     "expense_sheet_note",
+     "expense_sheet_footer",
      "chart",
      "vat_status",
      "data_encryption_available"
@@ -2533,6 +2555,28 @@
       "anyOf": [
        {
         "maxLength": 7,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expense_sheet_footer": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "expense_sheet_note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
         "type": "string"
        },
        {
@@ -2742,6 +2786,248 @@
      "total_years",
      "incomplete"
     ],
+    "type": "object"
+   },
+   "AddressInput": {
+    "additionalProperties": false,
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contact_person": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 254,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "AddressOut": {
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contact_person": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "contact_person",
+     "address",
+     "email",
+     "salutation",
+     "note",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
+   "AddressPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AddressOut"
+      },
+      "type": "array"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "per_page": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "page",
+     "per_page"
+    ],
+    "type": "object"
+   },
+   "AddressPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contact_person": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 254,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
     "type": "object"
    },
    "AdminAccountDetailOut": {
@@ -9609,6 +9895,74 @@
     ],
     "type": "string"
    },
+   "ChangeLogFiltersOut": {
+    "properties": {
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/LogChoiceOut"
+      },
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/LogKindOut"
+      },
+      "type": "array"
+     },
+     "modules": {
+      "items": {
+       "$ref": "#/components/schemas/LogChoiceOut"
+      },
+      "type": "array"
+     },
+     "origins": {
+      "items": {
+       "$ref": "#/components/schemas/LogChoiceOut"
+      },
+      "type": "array"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/LogChoiceOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "modules",
+     "kinds",
+     "events",
+     "people",
+     "origins"
+    ],
+    "type": "object"
+   },
+   "ChangeLogPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/LogEntryOut"
+      },
+      "type": "array"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "per_page": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "page",
+     "per_page"
+    ],
+    "type": "object"
+   },
    "ChangeNoticeOut": {
     "properties": {
      "changed_at": {
@@ -12941,6 +13295,458 @@
     ],
     "type": "object"
    },
+   "CommitteeLetterInput": {
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "letter_template_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "place": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "recipients": {
+      "items": {
+       "$ref": "#/components/schemas/LetterRecipientInput"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer_role": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "written_on": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "CommitteeLetterOut": {
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "open_points": {
+      "items": {
+       "$ref": "#/components/schemas/LetterOpenPointOut"
+      },
+      "type": "array"
+     },
+     "place": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CommitteeProjectOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "recipients": {
+      "items": {
+       "$ref": "#/components/schemas/LetterRecipientOut"
+      },
+      "type": "array"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sent_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer_role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "enum": [
+       "draft",
+       "sent"
+      ],
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "written_on": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "status",
+     "salutation",
+     "body",
+     "place",
+     "written_on",
+     "closing",
+     "signer",
+     "signer_role",
+     "sent_on",
+     "project",
+     "recipients",
+     "open_points",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
+   "CommitteeLetterPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/CommitteeLetterSummaryOut"
+      },
+      "type": "array"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "per_page": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "page",
+     "per_page"
+    ],
+    "type": "object"
+   },
+   "CommitteeLetterPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "place": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "project_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "recipients": {
+      "items": {
+       "$ref": "#/components/schemas/LetterRecipientInput"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "signer_role": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "written_on": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "CommitteeLetterSummaryOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "project": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CommitteeProjectOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "recipient_names": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "sent_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "enum": [
+       "draft",
+       "sent"
+      ],
+      "type": "string"
+     },
+     "subject": {
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "written_on": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "status",
+     "written_on",
+     "sent_on",
+     "project",
+     "recipient_names",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
    "CommitteeMeetingInput": {
     "additionalProperties": false,
     "properties": {
@@ -13504,6 +14310,9 @@
         "type": "null"
        }
       ]
+     },
+     "rules": {
+      "$ref": "#/components/schemas/CommitteeRulesInput"
      },
      "start_time": {
       "anyOf": [
@@ -14500,6 +15309,9 @@
    },
    "CommitteeRecipientOut": {
     "properties": {
+     "in_committee": {
+      "type": "boolean"
+     },
      "membership_id": {
       "format": "uuid",
       "type": "string"
@@ -14510,7 +15322,8 @@
     },
     "required": [
      "membership_id",
-     "name"
+     "name",
+     "in_committee"
     ],
     "type": "object"
    },
@@ -22474,6 +23287,14 @@
     ],
     "type": "object"
    },
+   "EventOrigin": {
+    "enum": [
+     "web",
+     "app",
+     "assistant"
+    ],
+    "type": "string"
+   },
    "EventOut": {
     "properties": {
      "actor_id": {
@@ -22524,6 +23345,16 @@
      "occurred_at": {
       "format": "date-time",
       "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/EventOrigin"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -22534,7 +23365,8 @@
      "actor_id",
      "actor_name",
      "data",
-     "note"
+     "note",
+     "origin"
     ],
     "type": "object"
    },
@@ -25929,6 +26761,21 @@
     ],
     "type": "object"
    },
+   "FormField": {
+    "enum": [
+     "intro",
+     "note",
+     "privacy",
+     "link",
+     "fee",
+     "mandate_note",
+     "address",
+     "footer",
+     "as_of",
+     "mandate"
+    ],
+    "type": "string"
+   },
    "ForscoreFields": {
     "properties": {
      "arranger": {
@@ -27666,6 +28513,321 @@
     ],
     "type": "string"
    },
+   "HomeBlockOut": {
+    "properties": {
+     "counted": {
+      "type": "boolean"
+     },
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/HomeEntryOut"
+      },
+      "type": "array"
+     },
+     "hidden": {
+      "type": "boolean"
+     },
+     "icon": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "more_path": {
+      "type": "string"
+     },
+     "position": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "title",
+     "icon",
+     "position",
+     "hidden",
+     "counted",
+     "total",
+     "more_path",
+     "entries"
+    ],
+    "type": "object"
+   },
+   "HomeBlocksOut": {
+    "properties": {
+     "blocks": {
+      "items": {
+       "$ref": "#/components/schemas/HomeBlockOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "blocks"
+    ],
+    "type": "object"
+   },
+   "HomeEntryOut": {
+    "properties": {
+     "detail": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "module": {
+      "type": "string"
+     },
+     "on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "on_label": {
+      "type": "string"
+     },
+     "overdue": {
+      "type": "boolean"
+     },
+     "path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "module",
+     "id",
+     "label",
+     "detail",
+     "on",
+     "on_label",
+     "overdue",
+     "path"
+    ],
+    "type": "object"
+   },
+   "HomePreferencesIn": {
+    "additionalProperties": false,
+    "properties": {
+     "blocks": {
+      "items": {
+       "maxLength": 40,
+       "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "type": "array"
+     },
+     "hidden": {
+      "items": {
+       "maxLength": 40,
+       "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+       "type": "string"
+      },
+      "maxItems": 50,
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "HonoraryListOut": {
+    "properties": {
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/HonoraryPersonOut"
+      },
+      "type": "array"
+     },
+     "values": {
+      "items": {
+       "$ref": "#/components/schemas/HonoraryValueOut"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "values",
+     "people"
+    ],
+    "type": "object"
+   },
+   "HonoraryPersonOut": {
+    "properties": {
+     "awarded_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "honour_entry_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "honour_name": {
+      "type": "string"
+     },
+     "member_number": {
+      "type": "string"
+     },
+     "person_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "person_name": {
+      "type": "string"
+     },
+     "state": {
+      "$ref": "#/components/schemas/HonourState"
+     },
+     "statuses": {
+      "items": {
+       "$ref": "#/components/schemas/HonoraryRunningOut"
+      },
+      "type": "array"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "person_id",
+     "person_name",
+     "member_number",
+     "honour_entry_id",
+     "honour_name",
+     "state",
+     "year",
+     "awarded_on",
+     "statuses"
+    ],
+    "type": "object"
+   },
+   "HonoraryRunningOut": {
+    "properties": {
+     "ends": {
+      "type": "boolean"
+     },
+     "period": {
+      "$ref": "#/components/schemas/PeriodItemOut"
+     }
+    },
+    "required": [
+     "period",
+     "ends"
+    ],
+    "type": "object"
+   },
+   "HonoraryStatusIn": {
+    "additionalProperties": false,
+    "properties": {
+     "end_period_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "maxItems": 50,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "value_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "HonoraryStatusOut": {
+    "properties": {
+     "ended": {
+      "items": {
+       "$ref": "#/components/schemas/PeriodItemOut"
+      },
+      "type": "array"
+     },
+     "period": {
+      "$ref": "#/components/schemas/PeriodItemOut"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "period",
+     "ended",
+     "warnings"
+    ],
+    "type": "object"
+   },
+   "HonoraryValueOut": {
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
    "HonourAwardIn": {
     "additionalProperties": false,
     "properties": {
@@ -27712,9 +28874,45 @@
      "function_years",
      "supporting_years",
      "total_years",
+     "conditions",
      "none"
     ],
     "type": "string"
+   },
+   "HonourConditionIn": {
+    "additionalProperties": false,
+    "properties": {
+     "member_years": {
+      "maximum": 100.0,
+      "minimum": 1.0,
+      "type": "integer"
+     },
+     "office_years": {
+      "default": 0,
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "member_years"
+    ],
+    "type": "object"
+   },
+   "HonourConditionOut": {
+    "properties": {
+     "member_years": {
+      "type": "integer"
+     },
+     "office_years": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "member_years",
+     "office_years"
+    ],
+    "type": "object"
    },
    "HonourDueListOut": {
     "properties": {
@@ -27748,6 +28946,22 @@
    },
    "HonourDueOut": {
     "properties": {
+     "condition": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HonourConditionOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "function_names": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "honour_id": {
       "format": "uuid",
       "type": "string"
@@ -27774,6 +28988,18 @@
      },
      "member_number": {
       "type": "string"
+     },
+     "office_years_exact": {
+      "anyOf": [
+       {
+        "format": "decimal",
+        "pattern": "^-?\\d+(\\.\\d+)?$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "person_id": {
       "format": "uuid",
@@ -27813,7 +29039,10 @@
      "years_exact",
      "since",
      "joined",
-     "incomplete"
+     "incomplete",
+     "condition",
+     "office_years_exact",
+     "function_names"
     ],
     "type": "object"
    },
@@ -27823,6 +29052,14 @@
      "basis": {
       "$ref": "#/components/schemas/HonourBasis",
       "default": "none"
+     },
+     "conditions": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/HonourConditionIn"
+      },
+      "maxItems": 5,
+      "type": "array"
      },
      "function_value_id": {
       "anyOf": [
@@ -27834,6 +29071,10 @@
         "type": "null"
        }
       ]
+     },
+     "grants_honorary": {
+      "default": false,
+      "type": "boolean"
      },
      "issuer": {
       "$ref": "#/components/schemas/HonourIssuer",
@@ -27861,6 +29102,19 @@
       "maxLength": 120,
       "type": "string"
      },
+     "office_value_ids": {
+      "default": [],
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "type": "array"
+     },
+     "own_club_only": {
+      "default": false,
+      "type": "boolean"
+     },
      "years": {
       "anyOf": [
        {
@@ -27887,6 +29141,22 @@
     ],
     "type": "string"
    },
+   "HonourOfficeOut": {
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "type": "object"
+   },
    "HonourOrder": {
     "additionalProperties": false,
     "properties": {
@@ -27912,6 +29182,12 @@
      "basis": {
       "$ref": "#/components/schemas/HonourBasis"
      },
+     "conditions": {
+      "items": {
+       "$ref": "#/components/schemas/HonourConditionOut"
+      },
+      "type": "array"
+     },
      "function_name": {
       "anyOf": [
        {
@@ -27932,6 +29208,9 @@
         "type": "null"
        }
       ]
+     },
+     "grants_honorary": {
+      "type": "boolean"
      },
      "id": {
       "format": "uuid",
@@ -27955,6 +29234,15 @@
      },
      "name": {
       "type": "string"
+     },
+     "offices": {
+      "items": {
+       "$ref": "#/components/schemas/HonourOfficeOut"
+      },
+      "type": "array"
+     },
+     "own_club_only": {
+      "type": "boolean"
      },
      "position": {
       "type": "integer"
@@ -27983,6 +29271,10 @@
      "function_name",
      "min_active_years",
      "max_years_after_end",
+     "own_club_only",
+     "conditions",
+     "offices",
+     "grants_honorary",
      "position",
      "archived",
      "usage"
@@ -28016,6 +29308,13 @@
      "basis": {
       "$ref": "#/components/schemas/HonourBasis"
      },
+     "conditions": {
+      "items": {
+       "$ref": "#/components/schemas/HonourConditionIn"
+      },
+      "maxItems": 5,
+      "type": "array"
+     },
      "function_value_id": {
       "anyOf": [
        {
@@ -28026,6 +29325,9 @@
         "type": "null"
        }
       ]
+     },
+     "grants_honorary": {
+      "type": "boolean"
      },
      "issuer": {
       "$ref": "#/components/schemas/HonourIssuer"
@@ -28050,6 +29352,17 @@
      "name": {
       "maxLength": 120,
       "type": "string"
+     },
+     "office_value_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 200,
+      "type": "array"
+     },
+     "own_club_only": {
+      "type": "boolean"
      },
      "years": {
       "anyOf": [
@@ -28091,6 +29404,9 @@
    },
    "HonourPlannedOut": {
     "properties": {
+     "honorary_member": {
+      "type": "boolean"
+     },
      "honour_id": {
       "format": "uuid",
       "type": "string"
@@ -28138,8 +29454,36 @@
      "honour_name",
      "issuer",
      "year",
-     "occasion"
+     "occasion",
+     "honorary_member"
     ],
+    "type": "object"
+   },
+   "HonourSettingsOut": {
+    "properties": {
+     "active_covers_supporting": {
+      "type": "boolean"
+     },
+     "honorary_ends_club_honours": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "active_covers_supporting",
+     "honorary_ends_club_honours"
+    ],
+    "type": "object"
+   },
+   "HonourSettingsPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "active_covers_supporting": {
+      "type": "boolean"
+     },
+     "honorary_ends_club_honours": {
+      "type": "boolean"
+     }
+    },
     "type": "object"
    },
    "HonourState": {
@@ -31046,6 +32390,251 @@
     ],
     "type": "object"
    },
+   "JoiningFormOut": {
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "as_of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "books_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "fee": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "footer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "intro": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "legal_entity": {
+      "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "main": {
+      "type": "boolean"
+     },
+     "mandate": {
+      "type": "boolean"
+     },
+     "mandate_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "own": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "privacy": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "books_id",
+     "legal_entity",
+     "main",
+     "mandate",
+     "intro",
+     "note",
+     "privacy",
+     "link",
+     "fee",
+     "mandate_note",
+     "address",
+     "footer",
+     "as_of",
+     "own"
+    ],
+    "type": "object"
+   },
+   "JoiningFormPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "as_of": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "fee": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "footer": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "intro": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "link": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "mandate": {
+      "type": "boolean"
+     },
+     "mandate_note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "privacy": {
+      "anyOf": [
+       {
+        "maxLength": 4000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "use_built_in": {
+      "items": {
+       "$ref": "#/components/schemas/FormField"
+      },
+      "maxItems": 10,
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
    "LabelInput": {
     "additionalProperties": false,
     "properties": {
@@ -31615,6 +33204,394 @@
     ],
     "type": "object"
    },
+   "LetterOpenPointOut": {
+    "properties": {
+     "placeholder": {
+      "type": "string"
+     },
+     "recipient": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "placeholder",
+     "recipient"
+    ],
+    "type": "object"
+   },
+   "LetterRecipientInput": {
+    "additionalProperties": false,
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "address_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contact_person": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 254,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "LetterRecipientOut": {
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "address_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contact_person": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "address_id",
+     "name",
+     "contact_person",
+     "address",
+     "email",
+     "salutation"
+    ],
+    "type": "object"
+   },
+   "LetterSettingsBody": {
+    "additionalProperties": false,
+    "properties": {
+     "footer": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sender": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "LetterTemplateInput": {
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "LetterTemplateOut": {
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "updated_at": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "subject",
+     "salutation",
+     "body",
+     "closing",
+     "created_at",
+     "updated_at"
+    ],
+    "type": "object"
+   },
+   "LetterTemplatePatch": {
+    "additionalProperties": false,
+    "properties": {
+     "body": {
+      "anyOf": [
+       {
+        "maxLength": 50000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "closing": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+     },
+     "salutation": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
    "LibraryOut": {
     "properties": {
      "files": {
@@ -31906,6 +33883,41 @@
      "display_name"
     ],
     "type": "object"
+   },
+   "ListColumnKind": {
+    "enum": [
+     "number",
+     "name",
+     "first_name",
+     "last_name",
+     "street",
+     "postal_code",
+     "city",
+     "birthday",
+     "age",
+     "mobile",
+     "phone",
+     "email",
+     "status",
+     "areas",
+     "functions",
+     "instruments",
+     "joined",
+     "member_years",
+     "field",
+     "blank"
+    ],
+    "type": "string"
+   },
+   "ListGrouping": {
+    "enum": [
+     "area",
+     "status",
+     "function",
+     "instrument",
+     "city"
+    ],
+    "type": "string"
    },
    "LoanBatchInput": {
     "additionalProperties": false,
@@ -32749,6 +34761,158 @@
      "open_months",
      "fiscal_years",
      "integrity"
+    ],
+    "type": "object"
+   },
+   "LogChoiceOut": {
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "label"
+    ],
+    "type": "object"
+   },
+   "LogEntryOut": {
+    "properties": {
+     "actor_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "actor_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "data": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "event": {
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "kind_label": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "module": {
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "object_exists": {
+      "type": "boolean"
+     },
+     "object_id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "object_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "object_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "occurred_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/EventOrigin"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "event",
+     "label",
+     "occurred_at",
+     "actor_id",
+     "actor_name",
+     "data",
+     "note",
+     "origin",
+     "module",
+     "kind",
+     "kind_label",
+     "object_id",
+     "object_name",
+     "object_exists",
+     "object_path"
+    ],
+    "type": "object"
+   },
+   "LogKindOut": {
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "module": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "label",
+     "module"
     ],
     "type": "object"
    },
@@ -38326,6 +40490,734 @@
      "instrument_name",
      "tuning",
      "part"
+    ],
+    "type": "object"
+   },
+   "OwnListColumnIn": {
+    "additionalProperties": false,
+    "properties": {
+     "field_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ListColumnKind"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "type": "object"
+   },
+   "OwnListColumnOut": {
+    "properties": {
+     "field_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ListColumnKind"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "field_id",
+     "title"
+    ],
+    "type": "object"
+   },
+   "OwnListGroupOut": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "count"
+    ],
+    "type": "object"
+   },
+   "OwnListIn": {
+    "additionalProperties": false,
+    "properties": {
+     "age_from": {
+      "anyOf": [
+       {
+        "maximum": 150.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "age_to": {
+      "anyOf": [
+       {
+        "maximum": 150.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "area_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "birth_month": {
+      "anyOf": [
+       {
+        "maximum": 12.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "columns": {
+      "items": {
+       "$ref": "#/components/schemas/OwnListColumnIn"
+      },
+      "maxItems": 15,
+      "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_value": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "former": {
+      "type": "boolean"
+     },
+     "function_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "group_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ListGrouping"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "incomplete": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Incomplete"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "instrument_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "landscape": {
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 120,
+      "type": "string"
+     },
+     "search_text": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sort_mode": {
+      "enum": [
+       "name",
+       "-name",
+       "number",
+       "-number",
+       "city",
+       "-city",
+       "status",
+       "-status",
+       "age",
+       "-age",
+       "birthday",
+       "-birthday"
+      ],
+      "type": "string"
+     },
+     "status_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "unguarded": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "columns"
+    ],
+    "type": "object"
+   },
+   "OwnListOut": {
+    "properties": {
+     "age_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "age_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "area_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "birth_month": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "columns": {
+      "items": {
+       "$ref": "#/components/schemas/OwnListColumnOut"
+      },
+      "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "former": {
+      "type": "boolean"
+     },
+     "function_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "group_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ListGrouping"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "incomplete": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Incomplete"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "instrument_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "landscape": {
+      "type": "boolean"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "name": {
+      "type": "string"
+     },
+     "search_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "shows_nobody": {
+      "type": "boolean"
+     },
+     "sort_mode": {
+      "type": "string"
+     },
+     "status_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "unguarded": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "description",
+     "columns",
+     "search_text",
+     "status_id",
+     "area_id",
+     "function_id",
+     "instrument_id",
+     "field_id",
+     "field_value",
+     "unguarded",
+     "incomplete",
+     "former",
+     "age_from",
+     "age_to",
+     "birth_month",
+     "sort_mode",
+     "group_by",
+     "landscape",
+     "missing",
+     "shows_nobody"
+    ],
+    "type": "object"
+   },
+   "OwnListPatch": {
+    "additionalProperties": false,
+    "properties": {
+     "age_from": {
+      "anyOf": [
+       {
+        "maximum": 150.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "age_to": {
+      "anyOf": [
+       {
+        "maximum": 150.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "area_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "birth_month": {
+      "anyOf": [
+       {
+        "maximum": 12.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "columns": {
+      "items": {
+       "$ref": "#/components/schemas/OwnListColumnIn"
+      },
+      "maxItems": 15,
+      "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "field_value": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "former": {
+      "type": "boolean"
+     },
+     "function_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "group_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ListGrouping"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "incomplete": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Incomplete"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "instrument_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "landscape": {
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 120,
+      "type": "string"
+     },
+     "search_text": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sort_mode": {
+      "enum": [
+       "name",
+       "-name",
+       "number",
+       "-number",
+       "city",
+       "-city",
+       "status",
+       "-status",
+       "age",
+       "-age",
+       "birthday",
+       "-birthday"
+      ],
+      "type": "string"
+     },
+     "status_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "unguarded": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "OwnListTableOut": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "group_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "groups": {
+      "items": {
+       "$ref": "#/components/schemas/OwnListGroupOut"
+      },
+      "type": "array"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "columns",
+     "rows",
+     "groups",
+     "group_label",
+     "note",
+     "missing",
+     "on"
     ],
     "type": "object"
    },
@@ -45070,6 +47962,7 @@
        "address",
        "phone",
        "birthdays",
+       "round_birthdays",
        "anniversaries",
        "areas",
        "report"
@@ -45600,6 +48493,10 @@
       "maxLength": 120,
       "type": "string"
      },
+     "other_club": {
+      "default": false,
+      "type": "boolean"
+     },
      "reverse_name": {
       "anyOf": [
        {
@@ -45699,6 +48596,9 @@
      "name": {
       "type": "string"
      },
+     "other_club": {
+      "type": "boolean"
+     },
      "position": {
       "type": "integer"
      },
@@ -45732,6 +48632,7 @@
      "kind",
      "name",
      "meaning",
+     "other_club",
      "position",
      "group_id",
      "role_id",
@@ -45787,6 +48688,9 @@
      "name": {
       "maxLength": 120,
       "type": "string"
+     },
+     "other_club": {
+      "type": "boolean"
      },
      "reverse_name": {
       "anyOf": [
@@ -46823,6 +49727,7 @@
         "buchhaltung.freigeben",
         "buchhaltung.lesen",
         "buchhaltung.pruefen",
+        "gruppe.protokoll",
         "gruppe.rollen",
         "gruppe.verwalten",
         "import.verwenden",
@@ -52572,6 +55477,10 @@
      "updated_at": {
       "format": "date-time",
       "type": "string"
+     },
+     "waiting": {
+      "default": false,
+      "type": "boolean"
      }
     },
     "required": [
@@ -52584,6 +55493,7 @@
      "document_date",
      "amount",
      "issuer",
+     "waiting",
      "created_at",
      "updated_at"
     ],
@@ -64099,6 +67009,42 @@
     }
    }
   },
+  "/api/v1/g/{slug}/accounting/expense-sheet.pdf": {
+   "get": {
+    "operationId": "accounting_get_expense_sheet",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/pdf": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/g/{slug}/accounting/expenses": {
    "get": {
     "operationId": "accounting_list_expenses",
@@ -69713,6 +72659,518 @@
     }
    }
   },
+  "/api/v1/g/{slug}/addresses": {
+   "get": {
+    "operationId": "groups_list_addresses",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 200,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "maximum": 100000,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "per_page",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AddressPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "groups_create_address",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddressInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AddressOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/addresses/{address_id}": {
+   "delete": {
+    "operationId": "groups_delete_address",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "address_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "groups_update_address",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "address_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddressPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AddressOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/change-log": {
+   "get": {
+    "operationId": "groups_list_change_log",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "maximum": 100000,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "per_page",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "starts_on",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "ends_on",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 300,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "module",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 64,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 64,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "event",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 32,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "origin",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "web",
+          "app",
+          "assistant",
+          "none"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeLogPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/change-log.csv": {
+   "get": {
+    "operationId": "groups_get_change_log_csv",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "starts_on",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "ends_on",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 300,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "module",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 64,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 64,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "event",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 32,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "origin",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "web",
+          "app",
+          "assistant",
+          "none"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "text/csv": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/change-log/filters": {
+   "get": {
+    "operationId": "groups_list_change_log_filters",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeLogFiltersOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/g/{slug}/committee": {
    "get": {
     "operationId": "committee_committee_info",
@@ -72676,6 +76134,811 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/CommitteeProjectAdoptOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letter-settings": {
+   "get": {
+    "operationId": "committee_get_letter_settings",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LetterSettingsBody"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "operationId": "committee_put_letter_settings",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LetterSettingsBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LetterSettingsBody"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letter-templates": {
+   "get": {
+    "operationId": "committee_list_letter_templates",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/LetterTemplateOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "committee_create_letter_template",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LetterTemplateInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LetterTemplateOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letter-templates/{letter_template_id}": {
+   "delete": {
+    "operationId": "committee_delete_letter_template",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_template_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "committee_update_letter_template",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_template_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LetterTemplatePatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LetterTemplateOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters": {
+   "get": {
+    "operationId": "committee_list_letters",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "draft",
+          "sent"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "project_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 200,
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "maximum": 100000,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "per_page",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "committee_create_letter",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CommitteeLetterInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters/{letter_id}": {
+   "delete": {
+    "operationId": "committee_delete_letter",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "operationId": "committee_get_letter",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "committee_update_letter",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CommitteeLetterPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters/{letter_id}/copy": {
+   "post": {
+    "operationId": "committee_copy_letter",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters/{letter_id}/events": {
+   "get": {
+    "operationId": "committee_list_letter_events",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "event",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 1,
+       "maximum": 100000,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "per_page",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventPageOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "committee_add_letter_correction",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CorrectionInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters/{letter_id}/mark-sent": {
+   "post": {
+    "operationId": "committee_mark_letter_sent",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CommitteeLetterOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/committee/letters/{letter_id}/pdf": {
+   "get": {
+    "operationId": "committee_get_letter_pdf",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "letter_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "recipient_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/pdf": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
         }
        }
       }
@@ -84279,6 +88542,137 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/MemberOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/mine/blocks": {
+   "get": {
+    "operationId": "mine_list_home_blocks",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_hidden",
+      "required": false,
+      "schema": {
+       "default": false,
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "If-None-Match",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HomeBlocksOut"
+        }
+       }
+      }
+     },
+     "304": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/mine/blocks/preferences": {
+   "delete": {
+    "operationId": "mine_reset_home_preferences",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HomeBlocksOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "operationId": "mine_set_home_preferences",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/HomePreferencesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HomeBlocksOut"
         }
        }
       }
@@ -97598,6 +101992,84 @@
     }
    }
   },
+  "/api/v1/g/{slug}/register/honour-settings": {
+   "get": {
+    "operationId": "register_get_honour_settings",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HonourSettingsOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "register_patch_honour_settings",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/HonourSettingsPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HonourSettingsOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/g/{slug}/register/honours/award": {
    "post": {
     "operationId": "register_post_award",
@@ -97735,6 +102207,41 @@
         "schema": {
          "format": "binary",
          "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/honours/honorary": {
+   "get": {
+    "operationId": "register_get_honorary_list",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HonoraryListOut"
         }
        }
       }
@@ -98106,6 +102613,143 @@
     }
    }
   },
+  "/api/v1/g/{slug}/register/joining-forms": {
+   "get": {
+    "operationId": "register_list_joining_forms",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/JoiningFormOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/joining-forms/{books_id}": {
+   "patch": {
+    "operationId": "register_patch_joining_form",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JoiningFormPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JoiningFormOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/joining-forms/{books_id}/form.pdf": {
+   "get": {
+    "operationId": "register_get_joining_form_pdf",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "books_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/pdf": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/g/{slug}/register/lineup": {
    "get": {
     "operationId": "register_get_lineup",
@@ -98292,6 +102936,23 @@
         {
          "format": "date",
          "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     {
+      "in": "query",
+      "name": "year",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 2200,
+         "minimum": 1900,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -99150,6 +103811,305 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PhotoOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/own-lists": {
+   "get": {
+    "operationId": "register_get_own_lists",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/OwnListOut"
+         },
+         "type": "array"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "register_post_own_list",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OwnListIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnListOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/own-lists/{own_list_id}": {
+   "delete": {
+    "operationId": "register_delete_own_list",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "own_list_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {},
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "get": {
+    "operationId": "register_get_own_list",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "own_list_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnListOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "operationId": "register_patch_own_list",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "own_list_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OwnListPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnListOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/own-lists/{own_list_id}/copy": {
+   "post": {
+    "operationId": "register_post_own_list_copy",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "own_list_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnListOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/own-lists/{own_list_id}/table": {
+   "get": {
+    "operationId": "register_get_own_list_table",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "own_list_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OwnListTableOut"
         }
        }
       }
@@ -100824,6 +105784,78 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PersonHonourOut"
+        }
+       }
+      }
+     },
+     "default": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/g/{slug}/register/people/{person_id}/honours/{honour_entry_id}/honorary-status": {
+   "post": {
+    "operationId": "register_post_honorary_status",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "person_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "honour_entry_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "dry_run",
+      "required": false,
+      "schema": {
+       "default": false,
+       "type": "boolean"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/HonoraryStatusIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HonoraryStatusOut"
         }
        }
       }

@@ -48,6 +48,7 @@ from tutti.models import (
     RegisterField,
     RegisterFieldValue,
     RegisterInstrument,
+    RegisterOwnList,
     RegisterPerson,
     RegisterPersonHonour,
     RegisterPersonQualification,
@@ -62,6 +63,8 @@ from tutti.modules.mitglieder.fee_accounting import FEE_RUN_KIND
 from tutti.modules.mitglieder.fields import normalise
 from tutti.modules.mitglieder.history import PERSON_KIND
 from tutti.modules.mitglieder.honours import certificate_key
+from tutti.modules.mitglieder.joining_form import imported_form
+from tutti.modules.mitglieder.own_lists import MAX_AGE, SORTS
 from tutti.modules.mitglieder.photos import photo_key_for
 from tutti.modules.mitglieder.qualifications import proof_key
 from tutti.modules.mitglieder.register import default_meaning
@@ -424,6 +427,21 @@ def _check_settings(rows: list[Row]) -> None:
             raise ValueError("retention_deceased_months")
 
 
+def _check_own_lists(rows: list[Row]) -> None:
+    """Checks what a list of the club reckons with and the database does not check (#1439).
+
+    :param rows: The lists. One that filters by an instrument this installation does not have keeps
+        its name, so it says so and shows nobody.
+    :raises ValueError: For an order or an age the form would refuse.
+    """
+    for row in rows:
+        if row.get("sort", "name").removeprefix("-") not in SORTS:
+            raise ValueError("sort")
+        for key in ("age_from", "age_to"):
+            if row.get(key) is not None and not 0 <= row[key] <= MAX_AGE:
+                raise ValueError(key)
+
+
 def _link_helpers(run: RegisterImport) -> None:
     """Links the helpers of the organisation to their person again.
 
@@ -458,8 +476,14 @@ def _restore(run: RegisterImport) -> None:
             run.fields = {row["id"]: RegisterField(**row) for row in rows}
         if model is RegisterFieldValue:
             run.field_values(rows)
+        if model is RegisterOwnList:
+            _check_own_lists(rows)
         if model is RegisterSettings:
             _check_settings(rows)
+        if model in (RegisterSettings, RegisterCreditor):
+            for row in rows:
+                # Missing in an export from before the form on paper (#1429)
+                row["joining_form"] = imported_form(row.get("joining_form", {}))
         if model in (RegisterBankAccount, RegisterSettings, RegisterCreditor):
             for row in rows:
                 run.bank_data(row)

@@ -149,6 +149,21 @@ def register_accounting_setup_tools(server: MCPServer, call: CallApi) -> None:
         account_number_length: Annotated[
             int | None, Field(ge=4, le=8, description="Only without ledger accounts")
         ] = None,
+        expense_sheet_note: Annotated[
+            str | None,
+            Field(
+                max_length=1000,
+                description="Hint at the end of the blank paper sheet for expenses, empty for the "
+                "built-in one",
+            ),
+        ] = None,
+        expense_sheet_footer: Annotated[
+            str | None,
+            Field(
+                max_length=1000,
+                description="Footer of that sheet, a blank line starts the next of three columns",
+            ),
+        ] = None,
         group: GroupArg = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
@@ -164,6 +179,8 @@ def register_accounting_setup_tools(server: MCPServer, call: CallApi) -> None:
             datev_consultant_number=datev_consultant_number,
             datev_client_number=datev_client_number,
             account_number_length=account_number_length,
+            expense_sheet_note=expense_sheet_note,
+            expense_sheet_footer=expense_sheet_footer,
         )
         if dry_run:
             now = await call(ctx, group, "GET", f"{SETUP}/settings")

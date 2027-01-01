@@ -6,7 +6,8 @@ group into ``export.json``, ``tutti.groups.account_import`` hands it back to ``i
 the new installation (``ACCOUNT_TRANSFER``, the hook ``ModuleSpec.account_transfer``). The part
 holds every table of the module: seats, rubrics, templates with their sections, the topic store,
 meetings with attendance, sections, items, decisions, tasks with their people, signatures and
-links to objects of other modules, and the appointments and birthdays of the group. The history
+links to objects of other modules, the appointments and birthdays of the group and its letters with
+address book and templates (``letter_transfer.py``, #1433). The history
 of meetings, items, topics, decisions and tasks is generic and travels with the core, keyed by
 the ids ``import_group`` puts into ``objects``; documents and photos of meetings travel as files
 through ``export_files`` and ``import_files``.
@@ -40,6 +41,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from typing import Any
 
 from sqlalchemy import select
@@ -140,6 +142,13 @@ from tutti.modules.ausschuss.history import (
     MEETING_KIND,
     TASK_KIND,
     TOPIC_KIND,
+)
+from tutti.modules.ausschuss.letter_transfer import (
+    export_letter_files,
+    export_letters,
+    import_letter_files,
+    import_letters,
+    imported_letterhead,
 )
 from tutti.modules.ausschuss.project_links_out import ProjectStandOut
 from tutti.modules.ausschuss.quorum import Rules, apply_rules, checked_rules, rules_of
@@ -608,6 +617,7 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
         CommitteeMeeting.created_at,
     )
     return {
+        **export_letters(db, group),
         "stored_ids": _stored_ids(db, group, meetings),
         "members": [{"id": str(row[0]), "name": row[1]} for row in members],
         "offices": [
@@ -1205,6 +1215,8 @@ def _settings_entry(row: CommitteeSettings | None) -> dict[str, Any] | None:
         "reminders_enabled": row.reminders_enabled,
         "reminder_days_before": row.reminder_days_before,
         "reminder_hour": row.reminder_hour,
+        "letter_sender": row.letter_sender,
+        "letter_footer": row.letter_footer,
     }
 
 
@@ -1322,6 +1334,7 @@ def _import_offices(run: _Import, data: dict[str, Any]) -> None:
         )
     settings = data.get("office_settings")
     if isinstance(settings, dict):
+        letterhead = imported_letterhead(settings)
         run.db.add(
             CommitteeSettings(
                 group_id=run.group.id,
@@ -1334,6 +1347,8 @@ def _import_offices(run: _Import, data: dict[str, Any]) -> None:
                 reminders_enabled=_flag(settings.get("reminders_enabled", False)),
                 reminder_days_before=_whole(settings.get("reminder_days_before"), 1, 14, 3),
                 reminder_hour=_whole(settings.get("reminder_hour"), 0, 23, 18),
+                letter_sender=letterhead.sender,
+                letter_footer=letterhead.footer,
             )
         )
 
@@ -2266,6 +2281,7 @@ def import_group(
     for entry in meetings:
         _import_meeting(run, entry)
     _import_living(run, data)
+    import_letters(db, group, data, objects, partial(_attempt, db, notes_))
     _import_bylaws(run, data)
     _import_stored_ids(run, data)
     # What points at another row of the same kind, once every row exists
@@ -2294,7 +2310,7 @@ def import_group(
 
 
 def export_files(db: Session, group: Group, data: dict[str, Any], writer: ArchiveWriter) -> None:
-    """Puts the documents and photos of the group's meetings into the archive.
+    """Puts the documents and photos of the group's meetings and its letters into the archive.
 
     Previews are not exported, the import draws them again.
 
@@ -2336,6 +2352,7 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
             }
         )
     data["documents"] = entries
+    export_letter_files(db, group, data, writer)
 
 
 def _import_link(
@@ -2392,7 +2409,9 @@ def import_files(
     reader: ArchiveReader,
     notes_: list[str],
 ) -> None:
-    """Stores the documents and photos of the imported meetings, checked like an upload.
+    """Stores the documents and photos of the imported meetings and the PDFs of its letters.
+
+    Documents are checked like an upload.
 
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store.
@@ -2401,6 +2420,7 @@ def import_files(
     :param reader: Reads the files from the archive.
     :param notes_: Collects what could not be taken over.
     """
+    import_letter_files(db, settings, imported, objects, reader, notes_)
     store = file_store(settings)
     skipped = 0
     stored_per_meeting: dict[uuid.UUID, int] = {}

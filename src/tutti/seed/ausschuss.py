@@ -22,6 +22,7 @@ an own one and an invitation that was accepted, and three birthdays are coming u
 the summer festival of Organisation are seeded for the running meeting (the models are core, the
 module does not import from Organisation). Signatures are not seeded either: people draw them
 themselves and they live in their own account export.
+Letters with address book and template come from ``ausschuss_schreiben`` (#1433).
 Exampleton (#576) gets the same in English, ``say(group)`` picks the text. Names are invented.
 """
 
@@ -1702,7 +1703,10 @@ def seed_committee(
     statute = seed_bylaws(db, group, english(group))
     db.flush()
     # Imported here: the file takes ``say`` and the names from this one
+    from tutti.seed.ausschuss_schreiben import seed_letters
     from tutti.seed.ausschuss_versammlung import seed_assemblies
 
     seed_assemblies(db, group, statute, members)
+    # The second seat keeps the minutes and writes the letters (#1433)
+    seed_letters(db, settings, group, members[1][1], _festival(db, group))
     db.flush()

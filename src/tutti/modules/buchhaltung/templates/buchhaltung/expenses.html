@@ -22,6 +22,7 @@
   </div>
   {% if can_write %}
   <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/accounting/expense-sheet.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Vordruck") }}</a>
     <a class="btn {{ 'btn-outline-secondary' if paying else 'btn-primary' }}" href="{{ path }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Auslage eintragen") }}</a>
     {% if paying %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#payment-new"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> {{ _("Zahlungsdatei erstellen") }}</button>{% endif %}
   </div>

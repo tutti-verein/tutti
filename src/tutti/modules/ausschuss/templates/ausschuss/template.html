@@ -6,6 +6,7 @@
 {% extends "admin/group_base.html" %}
 {% from "ausschuss/_template_fields.html" import fields %}
 {% from "ausschuss/_work.html" import majority_labels with context %}
+{% from "ausschuss/_rules.html" import rules_modal, signature_labels with context %}
 {% block admin_title %}{{ template.name }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -25,7 +26,6 @@
 </dl>
 
 {# Rules of procedure (#754): a new meeting copies them, old meetings keep theirs #}
-{% set signature_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
 <section class="nw-section" aria-labelledby="rules-heading">
   <div class="nw-section-head">
     <h2 id="rules-heading">{{ _("Regeln") }}</h2>
@@ -205,80 +205,7 @@
 </div>
 
 {# Edit the rules (#754) #}
-<div class="modal fade" id="rules-modal" tabindex="-1" aria-labelledby="rules-title" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
-    <form class="modal-content" method="post" action="{{ page }}/rules">
-      {% include "_csrf.html" %}
-      <div class="modal-header">
-        <h2 class="modal-title fs-5" id="rules-title">{{ _("Regeln der Sitzung") }}</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
-      </div>
-      <div class="modal-body">
-        <fieldset class="mb-3">
-          <legend class="form-label fs-6">{{ _("Beschlussfähigkeit") }}</legend>
-          {% if template.kind.value == "general_assembly" %}
-          {# A general meeting counts heads and names no share: the statute decides, not Tutti (#755) #}
-          <input type="hidden" name="quorum_mode" value="any">
-          <p class="mb-2">{{ _("ohne Rücksicht auf die Zahl") }}</p>
-          {% else %}
-          <div class="form-check">
-            <input class="form-check-input" type="radio" name="quorum_mode" id="rules-mode-share" value="share"{% if template.quorum_mode.value == "share" %} checked{% endif %}>
-            <label class="form-check-label" for="rules-mode-share">{{ _("Anteil der Mitglieder muss anwesend sein") }}</label>
-          </div>
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="radio" name="quorum_mode" id="rules-mode-any" value="any"{% if template.quorum_mode.value == "any" %} checked{% endif %}>
-            <label class="form-check-label" for="rules-mode-any">{{ _("ohne Rücksicht auf die Zahl") }}</label>
-          </div>
-          <label class="form-label" for="rules-share">{{ _("Anteil der Mitglieder") }}</label>
-          <select class="form-select" id="rules-share" name="quorum_share">
-            {% for numerator, denominator in share_choices %}{% set value = numerator ~ "/" ~ denominator %}<option value="{{ value }}"{% if share_choice == value %} selected{% endif %}>{{ value }}</option>{% endfor %}
-            <option value="custom"{% if share_choice == "custom" %} selected{% endif %}>{{ _("Anderer Anteil") }}</option>
-          </select>
-          <div class="row g-2 mt-1">
-            <div class="col-6"><label class="form-label small" for="rules-numerator">{{ _("Zähler") }}</label><input class="form-control" type="number" min="1" max="100" inputmode="numeric" id="rules-numerator" name="quorum_numerator" value="{{ template.quorum_numerator }}"></div>
-            <div class="col-6"><label class="form-label small" for="rules-denominator">{{ _("Nenner") }}</label><input class="form-control" type="number" min="1" max="100" inputmode="numeric" id="rules-denominator" name="quorum_denominator" value="{{ template.quorum_denominator }}"></div>
-          </div>
-          <p class="form-text">{{ _("Zähler und Nenner gelten nur bei „Anderer Anteil“. Aufgerundet: die Hälfte von zwölf sind sechs.") }}</p>
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="rules-online" name="online_counts" value="1"{% if template.online_counts %} checked{% endif %}>
-            <label class="form-check-label" for="rules-online">{{ _("Online zählt als anwesend") }}</label>
-          </div>
-          {% endif %}
-        </fieldset>
-        <div class="mb-3">
-          <label class="form-label" for="rules-majority">{{ _("Standardmehrheit") }}</label>
-          <select class="form-select" id="rules-majority" name="default_majority">
-            {% for value, label in majority_labels.items() %}<option value="{{ value }}"{% if template.default_majority.value == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-          </select>
-          <p class="form-text">{{ _("Enthaltungen zählen nicht mit. Je Beschluss lässt sich eine andere Mehrheit wählen.") }}</p>
-        </div>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" id="rules-casting" name="casting_vote" value="1"{% if template.casting_vote %} checked{% endif %}>
-          <label class="form-check-label" for="rules-casting">{{ _("Stichentscheid der Leitung bei Gleichstand") }}</label>
-        </div>
-        <div class="form-check mb-3">
-          <input class="form-check-input" type="checkbox" id="rules-chair" name="chair_from_offices" value="1"{% if template.chair_from_offices %} checked{% endif %}>
-          <label class="form-check-label" for="rules-chair">{{ _("Leitung laut Ämtern vorschlagen") }}</label>
-          <p class="form-text">{{ _("Der anwesende Vorsitz wird als Leitung vorgeschlagen. Sonst bestimmen die Anwesenden sie.") }}</p>
-        </div>
-        <fieldset>
-          <legend class="form-label fs-6">{{ _("Unterschriftszeilen") }}</legend>
-          {% for key, label in signature_labels.items() %}
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="rules-sign-{{ key }}" name="signature_lines" value="{{ key }}"{% if key in template.signature_lines %} checked{% endif %}>
-            <label class="form-check-label" for="rules-sign-{{ key }}">{{ label }}</label>
-          </div>
-          {% endfor %}
-          <p class="form-text">{{ _("Im PDF des Protokolls, wenn dort Unterschriftszeilen gewählt sind.") }}</p>
-        </fieldset>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
-        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
-      </div>
-    </form>
-  </div>
-</div>
+{{ rules_modal(template, page ~ "/rules", share_choices, share_choice) }}
 
 {# Add a rubric #}
 {% if free_rubrics %}

@@ -5,6 +5,7 @@ The committee links an agenda item or a decision to a project of the organisatio
 its state into the minutes; the project in turn shows where the committee dealt with it. Neither
 module imports the other: the organisation announces a ``ProjectLinkProvider`` in
 ``ModuleSpec.project_links``, the committee a ``ProjectDiscussionSource`` in
-``ModuleSpec.project_discussions``. ``kinds`` holds the data types, ``service`` finds the module
-that answers for a request. The core imports no module logic.
+``ModuleSpec.project_discussions``, its letters (#1433) follow the same way with a
+``ProjectLetterSource`` in ``ModuleSpec.project_letters``. ``kinds`` holds the data types,
+``service`` finds the module that answers for a request. The core imports no module logic.
 """

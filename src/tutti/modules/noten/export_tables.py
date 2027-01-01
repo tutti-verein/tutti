@@ -6,7 +6,8 @@ and receipt), ``score_set_lineup`` (the expected parts), ``score_files`` (one ro
 ``score_set_comments``, ``setlist_types`` (the kinds of event of the group, #853), ``setlists``
 (event programmes with their type and the repertoire folders, told apart by ``kind``) and
 ``setlist_entries`` (their lines in order), ``setlist_templates`` and ``setlist_template_entries``
-(the saved templates for setlists and folders, #854).
+(the saved templates for setlists and folders, #854), ``part_requests`` (printed parts musicians
+need, #1467).
 
 The PDFs and receipts are named with the same paths as the files the account export already
 writes (``score_set_folder`` and friends in ``tutti.groups.account_export``), so the archive holds
@@ -33,6 +34,8 @@ from tutti.groups.table_export import (
 )
 from tutti.models import (
     Group,
+    Membership,
+    PartRequest,
     Piece,
     ScoreFile,
     ScoreSet,
@@ -232,6 +235,30 @@ SETLIST_TEMPLATE_ENTRIES_SCHEMA = TableSchema(
     ),
 )
 
+PART_REQUESTS_SCHEMA = TableSchema(
+    "part_requests",
+    "Fehlende Noten",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("membership_id", "Mitgliedschafts-ID", _ID),
+        ExportColumn("person_name", "Person", _TEXT),
+        ExportColumn("score_set_id", "Notensatz-ID", _ID),
+        ExportColumn("title", "Stück", _TEXT),
+        ExportColumn("instrument_id", "Instrument-ID", _ID),
+        ExportColumn("instrument_name", "Instrument", _TEXT),
+        ExportColumn("tuning", "Stimmung", _TEXT),
+        ExportColumn("part", "Stimme", _TEXT),
+        ExportColumn("reason", "Grund", _TEXT),
+        ExportColumn("note", "Bemerkung", _TEXT),
+        ExportColumn("status", "Status", _TEXT),
+        ExportColumn("answer", "Nachricht", _TEXT),
+        ExportColumn("created_by_id", "Eingetragen von (ID)", _ID),
+        ExportColumn("created_by_name", "Eingetragen von", _TEXT),
+        ExportColumn("created_at", "Angefragt am", _DATETIME),
+        ExportColumn("status_at", "Status seit", _DATETIME),
+    ),
+)
+
 NOTEN_TABLE_SCHEMAS = (
     PIECES_SCHEMA,
     SCORE_SETS_SCHEMA,
@@ -243,6 +270,7 @@ NOTEN_TABLE_SCHEMAS = (
     SETLIST_ENTRIES_SCHEMA,
     SETLIST_TEMPLATES_SCHEMA,
     SETLIST_TEMPLATE_ENTRIES_SCHEMA,
+    PART_REQUESTS_SCHEMA,
 )
 
 
@@ -552,6 +580,49 @@ def _setlist_tables(db: Session, group: Group, sets: list[ScoreSet]) -> list[Exp
     ]
 
 
+def _part_request_table(db: Session, group: Group) -> ExportTable:
+    """Builds the table of the requests for printed parts.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: The table ``part_requests``.
+    """
+    requests = db.scalars(
+        select(PartRequest)
+        .where(PartRequest.group_id == group.id)
+        .options(
+            selectinload(PartRequest.membership).selectinload(Membership.user),
+            selectinload(PartRequest.score_set).selectinload(ScoreSet.piece),
+            selectinload(PartRequest.instrument),
+            selectinload(PartRequest.created_by),
+        )
+        .order_by(PartRequest.created_at, PartRequest.id)
+    ).all()
+    rows = [
+        {
+            "id": r.id,
+            "membership_id": r.membership_id,
+            "person_name": r.name,
+            "score_set_id": r.score_set_id,
+            "title": r.piece_title,
+            "instrument_id": r.instrument_id,
+            "instrument_name": r.instrument.name if r.instrument else "",
+            "tuning": r.tuning,
+            "part": r.part,
+            "reason": r.reason.value,
+            "note": r.note,
+            "status": r.status.value,
+            "answer": r.answer,
+            "created_by_id": r.created_by_id,
+            "created_by_name": r.created_by.display_name if r.created_by else "",
+            "created_at": r.created_at,
+            "status_at": r.status_at,
+        }
+        for r in requests
+    ]
+    return ExportTable.from_schema(PART_REQUESTS_SCHEMA, rows)
+
+
 def noten_tables(db: Session, group: Group) -> ModuleTables:
     """Describes everything the score archive stores about a group as tables.
 
@@ -563,4 +634,5 @@ def noten_tables(db: Session, group: Group) -> ModuleTables:
     sets = _score_sets(db, group)
     tables = _score_tables(db, group, sets, files)
     tables += _setlist_tables(db, group, sets)
+    tables.append(_part_request_table(db, group))
     return ModuleTables(tables, files)

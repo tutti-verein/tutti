@@ -72,6 +72,7 @@ What a person may not see is not in the export of its module; the account export
 | Inventory | `inventar.freigeben` | the table `shares` (grants to other groups) |
 | General | per kind | the table `history` only holds events of kinds whose history the person may read (for agenda items, topics, decisions and tasks of the committee that means `ausschuss.vertraulich`, for requests to helpers `organisation.helfer`), `loans` only loans of kinds they may see |
 | General | `mitglieder.beitraege` | in the history of the members (`history`) fees only say that they changed, not which fee kind and which days |
+| General | `ausschuss.lesen` or `buchhaltung.buchen` | the table `addresses` (address book); one of the permissions is enough while its module is on |
 
 Sheet music and Import have no such restrictions: whoever may export them sees everything stored there in the app.
 
@@ -171,6 +172,7 @@ The history of all objects of the group (sheet music, inventory, loans …), old
 | `user_name` | text | Name of the user at the time of the event |
 | `data` | text | Details as JSON |
 | `note` | text | Note on the event |
+| `origin` | text | Origin: `web`, `app` or `assistant` (AI assistant through the MCP server); empty for automatic changes and for events from before #1458 |
 
 ### loans
 
@@ -257,6 +259,7 @@ Who changed which role or assignment when, oldest first.
 | `subject` | text | Role or member concerned |
 | `detail` | text | Details as text, only in older entries |
 | `detail_data` | text | Details as JSON (role names, permissions) |
+| `origin` | text | Origin: `web`, `app` or `assistant` (AI assistant through the MCP server); empty for automatic changes and for entries from before #1458 |
 
 ### slug_aliases
 
@@ -267,6 +270,22 @@ Former short names of the group; old addresses redirect to the current one.
 | `id` | ID | ID of the former short name |
 | `slug` | text | Former short name in addresses (`/g/<slug>`) |
 | `created_at` | time | When the short name was given up by a rename |
+
+### addresses
+
+The address book of the group: other clubs, companies and offices it writes to (#1435).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `name` | text | Club or name |
+| `contact_person` | text | Contact person |
+| `address` | text | Street, postcode and town as lines |
+| `email` | text | Email address |
+| `salutation` | text | Salutation as a whole line |
+| `note` | text | Note, never printed in a letter |
+| `created_at` | time | Time it was created |
+| `updated_at` | time | Time of the last change |
 
 ## Sheet music
 
@@ -448,6 +467,30 @@ The lines of the templates in order: pieces and headings.
 | `score_set_id` | ID | ID of the score set for a piece, empty once it was deleted |
 | `score_set_title` | text | Title of the work when the template was saved |
 | `text` | text | Text of a heading |
+
+### part_requests
+
+The missing parts (#1467): which part somebody needs on paper and how far it is.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the request |
+| `membership_id` | ID | ID of the membership, empty for somebody without an account |
+| `person_name` | text | Who needs the music |
+| `score_set_id` | ID | ID of the score set, empty for a piece that is not in the archive (any more) |
+| `title` | text | Title of the piece |
+| `instrument_id` | ID | ID of the instrument |
+| `instrument_name` | text | Name of the instrument |
+| `tuning` | text | Tuning |
+| `part` | text | Part name |
+| `reason` | text | `lost`, `no_printer` (cannot print it), `never_received` or `other` |
+| `note` | text | Remark for the music librarian |
+| `status` | text | `open`, `ready` (for pickup), `handed_over` or `declined` (rejected) |
+| `answer` | text | Message of the music librarian |
+| `created_by_id` | ID | ID of the user who entered it |
+| `created_by_name` | text | Name of that user |
+| `created_at` | time | When it was asked for |
+| `status_at` | time | Since when the status holds |
 
 ## Import
 
@@ -698,7 +741,7 @@ The lines of the stocktakings, one per item. Number, name, and unit are those fr
 
 ## Committee
 
-Workbook `ausschuss.xlsx`. All tables start with `committee_`. The documents are files in `files/<Group>/ausschuss/documents/`, the column `file` names their path in the archive (links have no file, only the address in `url`). Confidential topics, agenda items and documents are included and carry the column `confidential` set to `ja`, because the account export is for the owners of the account. Points in time (`created_at`, `signed_at` and others) are in the local time of the instance, times of day without a date are text `HH:MM`. Not exported: the deletion records for the sync of the app, what former ids in imported minutes mean (`committee_stored_ids`, it travels in `export.json`) and the preview images of the documents (they are made from the original again).
+Workbook `ausschuss.xlsx`. All tables start with `committee_`. The documents are files in `files/<Group>/ausschuss/documents/`, the PDFs of sent letters in `files/<Group>/ausschuss/letters/`, the column `file` names their path in the archive (links have no file, only the address in `url`). Confidential topics, agenda items and documents are included and carry the column `confidential` set to `ja`, because the account export is for the owners of the account. Points in time (`created_at`, `signed_at` and others) are in the local time of the instance, times of day without a date are text `HH:MM`. Not exported: the deletion records for the sync of the app, what former ids in imported minutes mean (`committee_stored_ids`, it travels in `export.json`) and the preview images of the documents (they are made from the original again).
 
 ### committee_offices
 
@@ -735,6 +778,8 @@ The settings of the module, exactly one row (defaults when nothing is stored).
 | `reminders_enabled` | yes/no | Reminder mail to the responsibles before a meeting is on (default: off) |
 | `reminder_days_before` | number | How many days before the meeting the reminder goes out (1 to 14) |
 | `reminder_hour` | number | Hour of the day (0 to 23, local time) the reminder goes out |
+| `letter_sender` | text | Sender above the address of the letters |
+| `letter_footer` | text | Footer of the letters, a blank line starts the next column |
 | `updated_at` | time | Time of the last change |
 
 ### committee_seats
@@ -1149,6 +1194,67 @@ The birthdays the committee looks after: gift, serenade, visit.
 | `serenade` | text | `wanted`, `unwanted` or `unknown` |
 | `visitors` | text | Who visits |
 | `done` | yes/no | Done |
+| `created_at` | time | Time it was created |
+| `updated_at` | time | Time of the last change |
+
+### committee_letters
+
+The letters of the committee, such as invitations to other clubs. The PDF of a sent letter is below `files/`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `subject` | text | Subject |
+| `salutation` | text | Salutation for recipients without their own |
+| `body` | text | Text (Markdown) |
+| `place` | text | Place next to the day |
+| `written_on` | date | Day of the letter |
+| `closing` | text | Closing |
+| `signer` | text | Name below the signature |
+| `signer_role` | text | Office below the name |
+| `link_kind` | text | Kind of the object of another module (`organisation.project`) |
+| `link_id` | ID | ID of this object |
+| `sent_on` | date | Day it was marked as sent; empty for a draft |
+| `size_bytes` | number | Size of the filed PDF in bytes |
+| `sha256` | text | SHA-256 of the filed PDF |
+| `file` | text | Path of the PDF in the archive (`files/<Group>/ausschuss/letters/…`), empty for a draft |
+| `created_by_id` | ID | ID of the user (author) |
+| `created_by_name` | text | Name of the user (author) |
+| `created_at` | time | Time it was created |
+| `updated_at` | time | Time of the last change |
+
+### committee_letter_recipients
+
+The recipients of the letters with the address the letter went to.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `letter_id` | ID | ID of the letter (`committee_letters`) |
+| `letter_subject` | text | Subject of the letter |
+| `position` | number | Place in the list |
+| `address_id` | ID | ID in the address book (`addresses` in the part "General"), empty for data of its own |
+| `name` | text | Club or name |
+| `contact_person` | text | Contact person |
+| `address` | text | Street, postcode and town as lines |
+| `email` | text | Email address |
+| `salutation` | text | Salutation as a whole line |
+| `page_count` | number | Pages of this recipient in the filed PDF |
+| `created_at` | time | Time it was created |
+| `updated_at` | time | Time of the last change |
+
+### committee_letter_templates
+
+The templates of the letters, with placeholders such as `{projekt}`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the row |
+| `name` | text | Name |
+| `subject` | text | Subject |
+| `salutation` | text | Salutation |
+| `body` | text | Text (Markdown) |
+| `closing` | text | Closing |
 | `created_at` | time | Time it was created |
 | `updated_at` | time | Time of the last change |
 
@@ -2168,6 +2274,7 @@ The value lists of the club: statuses, areas and functions, one row per entry.
 | `kind` | text | List: `status`, `area`, `function`, `qualification` or `relation` |
 | `name` | text | Name of the entry |
 | `meaning` | text | Statuses only: what it means whatever its name, `active`, `supporting`, `honorary`, `external`, `helper`, `guest`, `left` or `deceased`; empty for a membership without a rule of its own |
+| `other_club` | yes/no | Statuses only: whether it stands for the time in another club (#1440) |
 | `position` | number | Place in the list, from 0; the first running status is the main status |
 | `group_id` | ID | Areas only: ID of the group the area stands for |
 | `group_name` | text | Name of that group |
@@ -2380,6 +2487,53 @@ Like `register_field_values`, but for the fields with the visibility `bearbeiten
 | `field_name` | text | Name of the field |
 | `value` | text | The value |
 
+### register_own_lists
+
+The lists the club put together itself (#1439), one row per list: filters, order and paper. They hold no people, a list looks for them each time it is opened.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the list |
+| `name` | text | Name of the list, unique in the club |
+| `description` | text | Description, empty for none |
+| `query` | text | Search words of the filter, empty for none |
+| `status_id` | ID | ID of the status in `register_values` the list filters by, empty for none |
+| `status_name` | text | Name of that status. A name without an ID is a value that was deleted (for every filter with ID and name) |
+| `area_id` | ID | ID of the area in `register_values` |
+| `area_name` | text | Name of that area |
+| `function_id` | ID | ID of the function in `register_values` |
+| `function_name` | text | Name of that function |
+| `instrument_id` | ID | ID of the instrument |
+| `instrument_name` | text | Name of that instrument |
+| `field_id` | ID | ID of the custom field in `register_fields` |
+| `field_name` | text | Name of that field |
+| `field_value` | text | Value the custom field must have, written as in `register_field_values`. Only with `mitglieder.bearbeiten` |
+| `age_from` | number | Lowest age, empty for none |
+| `age_to` | number | Highest age, empty for none |
+| `birth_month` | number | Month of birth from 1 to 12, empty for none |
+| `unguarded` | yes/no | Only minors without a guardian |
+| `incomplete` | text | Only people who lack something: `any`, `contacts` or `mandate`, empty for none |
+| `former` | yes/no | Also people who left or died |
+| `sort` | text | Order: `name`, `number`, `city`, `status`, `age` or `birthday`, reversed with a leading `-` |
+| `group_by` | text | Grouping: `area`, `status`, `function`, `instrument` or `city`, empty for none |
+| `landscape` | yes/no | PDF in landscape |
+| `created_at` | time | Time of creation |
+
+### register_own_list_columns
+
+The columns of these lists (#1439), one row per column.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the column |
+| `list_id` | ID | ID of the list in `register_own_lists` |
+| `list_name` | text | Name of the list |
+| `position` | number | Place from the left, the first is 0 |
+| `kind` | text | What the column shows, for example `name`, `city` or `birthday`, `field` for a custom field and `blank` for an empty column (all values in the [API docs](api/modelle.md#listcolumnkind)) |
+| `field_id` | ID | ID of the custom field in `register_fields`, only for `field` |
+| `field_name` | text | Name of that field, also after it was deleted |
+| `label` | text | Heading of an empty column |
+
 ### register_relations
 
 The relations between people (#716), one row per relation: "person A is <relation kind> of person B". The kinds are in `register_values` (list `relation`).
@@ -2406,15 +2560,41 @@ The honour catalogue of the club (#717), one row per honour. The name is unique 
 | `id` | ID | ID of the honour |
 | `name` | text | Name of the honour |
 | `issuer` | text | Who awards it: `verband` (association), `verein` (club) or `kreis` (district) |
-| `basis` | text | What the years count: `active_years`, `member_years`, `function_years`, `supporting_years`, `total_years` (whole membership) or `none` (no rule, never falls due) |
-| `years` | number | Full years that must be reached, empty without a rule |
-| `function_id` | ID | ID of the function in `register_values`, only for `function_years` (empty: any function) |
+| `basis` | text | What the years count: `active_years`, `member_years`, `function_years`, `supporting_years`, `total_years` (whole membership), `conditions` (one of several conditions, see `register_honour_conditions`) or `none` (no rule, never falls due) |
+| `years` | number | Full years that must be reached, empty without a rule and with `conditions` |
+| `function_id` | ID | ID of the function in `register_values`, only for `function_years` with exactly one function (empty: any function or several, see `register_honour_offices`) |
 | `function_name` | text | Name of that function |
 | `min_active_years` | number | Active years `total_years` asks for at least, 0 without a minimum |
 | `max_years_after_end` | number | How many years before the day of reckoning the counted time may have ended at most, empty without a limit |
+| `own_club_only` | yes/no | Whether only the time in the own club counts, without the statuses with `other_club` (#1440) |
+| `grants_honorary` | yes/no | Whether the honour is the honorary membership (#1441) |
 | `position` | number | Place in the catalogue, the first is 0 |
 | `archived` | yes/no | Whether the honour is archived (no longer offered or computed) |
 | `created_at` | time | Time of creation |
+
+### register_honour_conditions
+
+The conditions of the honours with the basis `conditions` (#1441), one row per condition. One of them is enough.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the condition |
+| `honour_id` | ID | ID of the honour in `register_honours` |
+| `honour_name` | text | Name of the honour |
+| `position` | number | Place in the honour, the first is 0 |
+| `member_years` | number | Years of membership that must be reached |
+| `office_years` | number | Years in office that must be reached as well, 0 for none |
+
+### register_honour_offices
+
+The functions whose time counts for an honour, one row per honour and function: with `function_years` the chosen ones (#1454, any function counts without a row), with `conditions` those for the years in office (#1441).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `honour_id` | ID | ID of the honour in `register_honours` |
+| `honour_name` | text | Name of the honour |
+| `function_id` | ID | ID of the function in `register_values` |
+| `function_name` | text | Name of the function |
 
 ### register_person_honours
 
@@ -2542,7 +2722,7 @@ The bank data of the people (#719), one row per person with bank data. The manda
 
 ### register_settings
 
-The settings of the card index (#719, #720), one row once the creditor ID or the account of the club is set or honorary members pay no fee. Those of further legal entities are in `register_creditors`.
+The settings of the card index (#719, #720), one row once the creditor ID or the account of the club is set, honorary members pay no fee or the declaration of joining has texts of its own. Those of further legal entities are in `register_creditors`.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -2550,6 +2730,7 @@ The settings of the card index (#719, #720), one row once the creditor ID or the
 | `iban_hint` | text | Country and last four digits of the IBAN the bank credits collected fees to |
 | `account_holder` | text | Holder of that account, empty for the name of the club |
 | `honorary_exempt` | yes/no | Whether honorary members pay the club no fee (#1409) |
+| `joining_form` | text | Own texts of the declaration of joining (#1429) as JSON, empty without any |
 
 ### register_mandates
 
@@ -2582,6 +2763,7 @@ What further legal entities of the account collect fees with (#1391), one row pe
 | `iban_hint` | text | Country and last four digits of the IBAN the bank credits collected fees to |
 | `account_holder` | text | Holder of that account, empty for the name of the legal entity |
 | `honorary_exempt` | yes/no | Whether honorary members pay it no fee (#1409) |
+| `joining_form` | text | Own texts of the declaration of joining (#1429) as JSON, empty without any |
 
 ### register_fee_runs
 
@@ -2705,6 +2887,15 @@ The retention periods of the card index (#724), one row once they have been save
 | `deceased_months` | number | Months after death, empty: the deceased stay for the chronicle |
 | `keep_chronicle` | yes/no | Whether name, number, honours and periods stay as a chronicle after an erasure |
 
+### register_honour_settings
+
+The rules for all honours (#1440, #1442), one row once the club has saved them.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `active_covers_supporting` | yes/no | Whether an awarded honour for active years stands for the steps for supporting years and the whole membership of the same issuer up to the same number of years |
+| `honorary_ends_club_honours` | yes/no | Whether honorary members get no further honours of the club |
+
 ### register_bank_access
 
 Who looked at, changed, deleted, took bank data into an information file or downloaded them with the file of a fee run (#724, #720), only with `mitglieder.protokoll`. The bank data themselves are not in it.
@@ -2755,6 +2946,8 @@ The settings of the books, one row.
 | `integrity_checked_at` | time | When the audit log and the locked bookings were checked last |
 | `integrity_findings` | text | What that check found, as JSON; empty when all is unchanged |
 | `second_approval_from` | decimal | Amount from which an expense claim needs a second approval, empty for never |
+| `expense_sheet_note` | text | Hint on the blank sheet for expenses (#1429), empty for the built-in one |
+| `expense_sheet_footer` | text | Footer of that sheet |
 | `expenses_told_on` | date | When the treasurer last got a mail about expense claims |
 | `last_claim_number` | number | Number given to an expense claim last, also a deleted one |
 | `created_at` | time | Created |

@@ -25,6 +25,7 @@ from typing import IO, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.address_book.transfer import import_addresses
 from tutti.clock import today
 from tutti.conditions import map_condition
 from tutti.config import Settings
@@ -38,6 +39,7 @@ from tutti.groups.roles import BOARD_KEY, create_standard_roles
 from tutti.groups.service import slug_is_taken, slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
 from tutti.groups.transfer_rows import BOOKS_KIND
+from tutti.history.recorded import match_imported, with_new_owners
 from tutti.history.service import suspended
 from tutti.i18n import N_, _
 from tutti.links.service import normalise_code
@@ -59,6 +61,7 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
+from tutti.models.history import EventOrigin
 from tutti.modules import MODULES, all_terms_scopes, run_enable_hooks
 from tutti.modules.leading import claim_free
 from tutti.purchase import (
@@ -419,6 +422,8 @@ def _import(
             )
         # Before any object: score sets and items add to the lists what these miss (#490)
         _import_value_lists(db, group, group_data.get("value_lists"), notes)
+        # The papers of the modules point at its entries (#1435)
+        import_addresses(db, group, group_data.get("addresses"), objects, notes)
         modules_data = group_data.get("modules")
         modules_data = modules_data if isinstance(modules_data, dict) else {}
         for module in transfers:
@@ -450,6 +455,8 @@ def _import(
     open_units: dict[tuple[str, uuid.UUID], int] = {}
     linked: set[tuple[str, uuid.UUID]] = set()
     for group, group_data in imported:
+        # Before the history, which tells of their changes as well
+        _import_terms(db, group, group_data.get("loan_terms"), notes)
         _import_history(db, group, group_data.get("history", []), objects)
     for module in transfers:
         if module.account_transfer.after_history is not None:
@@ -458,7 +465,6 @@ def _import(
         loans = group_data.get("loans", [])
         _import_loans(db, group, loans, created_objects, notes, open_objects, open_units)
         _import_links(db, group, group_data.get("links", []), created_objects, notes, linked)
-        _import_terms(db, group, group_data.get("loan_terms"), notes)
     db.flush()
     # Receipts pass no row event; the counter is set to what the store really holds
     refresh_storage(db, file_store(settings), account.id)
@@ -523,6 +529,7 @@ def _import_history(
     :param events: Events as written by the export.
     :param objects: New ids by kind and id in the export.
     """
+    match_imported(db, group, events, objects)
     for entry in events:
         kind = str(entry.get("kind") or "")[:64]
         event = str(entry.get("event") or "")[:32]
@@ -537,10 +544,21 @@ def _import_history(
                 event=event,
                 occurred_at=_when(entry.get("occurred_at")) or utc_now(),
                 actor_name=_optional_text(entry.get("actor_name"), 200),
-                data=data if isinstance(data, dict) else {},
+                data=with_new_owners(kind, data, objects) if isinstance(data, dict) else {},
                 note=_optional_text(entry.get("note"), 2000),
+                # Missing in an archive from before #1458
+                origin=_origin(entry.get("origin")),
             )
         )
+
+
+def _origin(value: object) -> EventOrigin | None:
+    """Reads where a change was made.
+
+    :param value: Value of the archive.
+    :return: The origin, ``None`` for a missing or unknown one.
+    """
+    return next((each for each in EventOrigin if each.value == value), None)
 
 
 def _import_loans(

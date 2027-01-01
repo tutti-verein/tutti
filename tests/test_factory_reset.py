@@ -13,7 +13,7 @@ import alembic.util
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, func, inspect, select, text
+from sqlalchemy import Connection, Engine, create_engine, event, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -61,6 +61,9 @@ INSTANCE = "Tutti"
 OWN_DATABASE = pytest.mark.xdist_group("factory_reset_own_database")
 # Newest revision of the shipped migrations, the one the failing rebuild breaks
 HEAD = next(iter(expected_heads() or {"none"}))
+# Postgres before version 19 has room for about 14,900 locks with its default settings (measured
+# with 18.6 for #1393), later versions for more. The rebuild needs them all at once
+LOCK_LIMIT = 14_000
 
 
 def count(db: Session, model: type, *conditions: Any) -> int:
@@ -304,9 +307,23 @@ def test_everything_leaves_a_fresh_installation(settings: Settings, own_database
             groups = fill_instance(db, own_settings)
             admin_id, subject = admin.id, admin.oidc_subject
             group_ids = [group.id for group in groups]
+        held: list[int] = []
 
+        def count_locks(connection: Connection) -> None:
+            """Notes how many locks the transaction holds that is about to commit.
+
+            :param connection: The connection of the transaction.
+            """
+            own = "SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid()"
+            # Through the driver, a statement of SQLAlchemy would begin the next transaction
+            held.append(connection.exec_driver_sql(own).scalar_one())
+
+        event.listen(engine, "commit", count_locks)
         reset_everything(engine, own_settings, admin_id, subject, INSTANCE)
+        event.remove(engine, "commit", count_locks)
 
+        # Too many: docs/betrieb.md names the setting of the server, a smaller rebuild is due
+        assert max(held) < LOCK_LIMIT, f"The rebuild holds {max(held)} locks (#1393)"
         with Session(engine) as db:
             assert count(db, User) == 0
             assert count(db, Group) == 0

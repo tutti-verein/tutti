@@ -19,7 +19,7 @@ import hashlib
 import logging
 import mimetypes
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
@@ -458,6 +458,19 @@ def count_unlinked(db: Session, books_id: uuid.UUID) -> int:
         )
         or 0
     )
+
+
+def waiting_ids(db: Session, ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """Tells which of some receipts wait for an entry, by the rule of the inbox.
+
+    :param db: Database session.
+    :param ids: Ids of receipts.
+    :return: Those that wait.
+    """
+    if not ids:
+        return set()
+    document = AccountingDocument
+    return set(db.scalars(select(document.id).where(document.id.in_(ids), ~_linked())))
 
 
 def find_document(db: Session, books_id: uuid.UUID, document_id: uuid.UUID) -> DocumentRow:

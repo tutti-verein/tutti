@@ -4,8 +4,9 @@
 Modules write events with ``record_event`` in the same session and transaction as the change, so
 an event exists exactly when its change does. Who made the change comes from the session:
 ``set_actor`` puts the user there when the group context of a request is loaded, so services and
-mapper events need no user parameter. Events are only ever added; a mistake is answered with a
-new ``correction`` event carrying a note. An event belongs to the group of the request that made
+mapper events need no user parameter; the origin (web, app, assistant) comes from there too.
+Events are only ever added; a mistake is answered with a new ``correction`` event carrying a
+note. An event belongs to the group of the request that made
 it; the history of an object reads that group only, except for objects of an account shared by
 several groups (the card index), whose history passes ``group_ids`` to ``events_page``.
 """
@@ -25,7 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
-from tutti.history.actor import ACTOR_KEY
+from tutti.history.actor import ACTOR_KEY, ORIGIN_KEY
 from tutti.history.anonymous import ANONYMOUS, DELETED_PERSON
 from tutti.history.kinds import HistoryKind
 from tutti.models import Group, ObjectEvent
@@ -136,6 +137,7 @@ def record_event(
         occurred_at=utc_now(),
         actor_id=actor_id,
         actor_name=actor_name,
+        origin=db.info.get(ORIGIN_KEY),
         data={key: jsonable(value) for key, value in (data or {}).items()},
         note=note,
     )
@@ -149,7 +151,7 @@ def history_kind_for(ctx: GroupContext, key: str, *, write: bool = False) -> His
     :param ctx: Group context of the request.
     :param key: Kind, ``<module>.<object>``.
     :param write: Check the permission to add a correction instead of the one to read.
-    :return: The kind.
+    :return: The kind; it hides the values the reader may not see (``HistoryKind.for_reader``).
     :raises HTTPException: 404 when no usable module announces it, 403 without the permission.
     """
     from tutti.modules import usable_modules
@@ -160,7 +162,7 @@ def history_kind_for(ctx: GroupContext, key: str, *, write: bool = False) -> His
                 permission = kind.write_permission if write else kind.read_permission
                 if not ctx.can(permission):
                     raise HTTPException(status.HTTP_403_FORBIDDEN)
-                return kind
+                return kind.for_reader(ctx.can)
     raise HTTPException(status.HTTP_404_NOT_FOUND)
 
 

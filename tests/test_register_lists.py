@@ -5,6 +5,7 @@ Sharing levels and consents decide what a list shows, the CSV is safe for spread
 plain member gets nothing. All people are invented, no test calls ``today()`` at import time.
 """
 
+import re
 from datetime import date, timedelta
 
 import pymupdf
@@ -163,6 +164,70 @@ def test_anniversaries_round_birthday_and_wedding(db_session: Session, group: Gr
     assert {row[1] for row in table.rows} == {"Erika Jubel"}
 
 
+def test_round_birthdays_of_a_year(db_session: Session, group: Group) -> None:
+    """50, 60, 70 and then every fifth year are listed by day, with consent only (#1438)."""
+    born = {"Fuenfzig": 1977, "Fuenfundfuenfzig": 1972, "Siebzig": 1957, "Fuenfundsiebzig": 1952}
+    for number, (name, year) in enumerate(born.items()):
+        person(db_session, group, name, str(number), born=date(year, 12 - number, 3), consent=True)
+    person(db_session, group, "Jung", "7", born=date(1997, 6, 1), consent=True)
+    person(db_session, group, "Ohne", "8", born=date(1977, 6, 1))
+    person(db_session, group, "Neujahr", "9", born=date(1937, 1, 1), consent=True)
+    person(db_session, group, "Silvester", "10", born=date(1947, 12, 31), consent=True)
+    person(db_session, group, "Schalt", "11", born=date(1952, 2, 29), consent=True)
+
+    table = build(db_session, group, lists.ROUND_BIRTHDAYS, year=2027)
+
+    assert table.rows == (
+        ("01.01.2027", "Erika Neujahr", "90"),
+        ("28.02.2027", "Erika Schalt", "75"),
+        ("03.09.2027", "Erika Fuenfundsiebzig", "75"),
+        ("03.10.2027", "Erika Siebzig", "70"),
+        ("03.12.2027", "Erika Fuenfzig", "50"),
+        ("31.12.2027", "Erika Silvester", "80"),
+    )
+    assert (table.first, table.last) == (date(2027, 1, 1), date(2027, 12, 31))
+    assert "zugestimmt" in table.note
+
+
+def test_the_year_of_the_round_birthdays_on_page_and_downloads(
+    db_session: Session, group: Group, client: TestClient, settings: Settings
+) -> None:
+    """The page starts with this year, steps keep the filters, the files name the year."""
+    user = make_user(db_session, "Vera Vorstand")
+    add_member(db_session, group, user, Role.MEMBER, extra_roles=("board",))
+    person(db_session, group, "Rund", "1", born=date(1967, 5, 10), consent=True)
+    person(db_session, group, "Still", "2", born=date(1967, 5, 10))
+    log_in(client, user, settings)
+    url = f"{LISTS}/round_birthdays"
+
+    this_year = client.get(url)
+    page = client.get(f"{url}?q=Rund&year=2027")
+    csv_file = client.get(f"{url}.csv?year=2027")
+    pdf = pymupdf.open(stream=client.get(f"{url}.pdf?year=2027").content, filetype="pdf")
+
+    assert f"Runde Geburtstage {today().year}</h1>" in this_year.text
+    assert "Erika Rund" in page.text and 'href="?q=Rund&amp;year=2028"' in page.text
+    assert "Rund" in csv_file.text and "Still" not in csv_file.text
+    assert "Runde Geburtstage 2027" in pdf[0].get_text() and "Still" not in pdf[0].get_text()
+    assert 'href="?year=2199"' in (last := client.get(f"{url}?year=2200").text)
+    assert "year=2201" not in last
+
+
+def test_lists_have_a_menu_entry(
+    db_session: Session, group: Group, client: TestClient, settings: Settings
+) -> None:
+    """ "Listen" follows "Mitglieder" and stays marked on a list (#1437)."""
+    user = make_user(db_session, "Vera Vorstand")
+    add_member(db_session, group, user, Role.MEMBER, extra_roles=("board",))
+    log_in(client, user, settings)
+
+    for path in (LISTS, f"{LISTS}/address"):
+        marked = re.findall(r'<a[^>]*aria-current="page"[^>]*>', client.get(path).text)
+        assert any(f'href="{LISTS}"' in link for link in marked), path
+    menu = client.get("/g/beispiel/register/people").text
+    assert menu.index('href="/g/beispiel/register/people"') < menu.index(f'href="{LISTS}"')
+
+
 def test_csv_is_excel_ready_and_formulas_are_defused() -> None:
     """The CSV has a byte order mark and semicolons; formulas get a quote, phone numbers stay."""
     table = lists.ListTable(
@@ -295,6 +360,9 @@ def test_areas_list_and_foreign_people_and_the_cut(
         "anniversaries?first=9998-01-01",
         "anniversaries.csv?on=9999-12-31",
         "birthdays?first=0001-01-01",
+        "round_birthdays?year=1899",
+        "round_birthdays.pdf?year=99999999999",
+        "round_birthdays?on=9999-12-31",
     ],
 )
 def test_a_year_out_of_reach_is_refused(
@@ -310,6 +378,19 @@ def test_a_year_out_of_reach_is_refused(
 
     assert answer.status_code == 422
     assert "zwischen 1900 und 2200" in answer.text
+
+
+def test_a_year_that_is_no_number_is_refused(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The year of the round birthdays is a number, an empty one is this year."""
+    keeper = make_user(db_session, "Warti")
+    add_member(db_session, group, keeper, Role.EDITOR)
+    db_session.commit()
+    log_in(client, keeper, settings)
+
+    assert client.get(f"{LISTS}/round_birthdays?year=bald").status_code == 422
+    assert client.get(f"{LISTS}/round_birthdays?year=").status_code == 200
 
 
 def test_the_last_year_allowed_has_a_full_list(db_session: Session, group: Group) -> None:

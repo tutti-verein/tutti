@@ -6,7 +6,8 @@ The fee kinds and the creditor ID of the club (read with ``mitglieder.beitraege`
 data of a person (both only with ``mitglieder.beitraege``). The IBAN is never returned and the
 assistant cannot set it: it would pass through the model, so it is typed on the sheet of the person.
 Everything else of the bank data (payment method, holder, mandate days) can be read and changed;
-removing the bank data is locked for the assistant and has no tool (#1078). People and kinds are
+removing the bank data is locked for the assistant and has no tool (#1078). The texts of the
+declaration of joining on paper (#1429) are here too, its PDF is not. People and kinds are
 named by UUID or by name as the lists show them. Every tool goes through the API of the group
 (``call`` of ``tools.py``), so the rights of the member apply, and every writing tool answers a plan
 unless the assistant passes ``dry_run=false``.
@@ -30,6 +31,7 @@ from tutti.mcp_server.register_common import PEOPLE, find_person_id
 
 BASE = "/register"
 KINDS = f"{BASE}/fee-kinds"
+JOINING_FORMS = f"{BASE}/joining-forms"
 PersonArg = Annotated[str, Field(description="UUID, member number or name")]
 KindArg = Annotated[str, Field(description="UUID of the fee kind or its name")]
 EntityArg = Annotated[
@@ -257,6 +259,88 @@ def register_register_fee_tools(server: MCPServer, call: CallApi) -> None:
         if dry_run:
             return plan(would_set=body)
         return done(settings=await call(ctx, group, "PATCH", f"{BASE}/fee-settings", body=body))
+
+    @server.tool(annotations=READ)
+    async def get_register_joining_forms(ctx: Context, group: GroupArg = None) -> Any:
+        """Read the declaration of joining on paper of each legal entity of the club (needs
+        mitglieder.lesen): its texts with the placeholders {verein} and {beitrag}, whether the page
+        with the SEPA mandate belongs to it, and in own which fields differ from the built-in form.
+        The PDF to print is under "Listen" in Tutti."""
+        rows = await call(ctx, group, "GET", JOINING_FORMS)
+        return {"count": len(rows), "forms": rows}
+
+    @server.tool(annotations=WRITE)
+    async def update_register_joining_form(
+        ctx: Context,
+        intro: Annotated[
+            str | None, Field(max_length=1000, description="Above the fields to fill in")
+        ] = None,
+        note: Annotated[
+            str | None, Field(max_length=1000, description="Below the signature")
+        ] = None,
+        privacy: Annotated[
+            str | None, Field(max_length=4000, description="What happens with the data")
+        ] = None,
+        link: Annotated[
+            str | None,
+            Field(max_length=500, description="Address behind the QR code beside the privacy text"),
+        ] = None,
+        fee: Annotated[
+            str | None,
+            Field(max_length=1000, description="{beitrag} stands for the fee kinds of the entity"),
+        ] = None,
+        mandate_note: Annotated[
+            str | None, Field(max_length=1000, description="Below the mandate")
+        ] = None,
+        address: Annotated[
+            str | None, Field(max_length=300, description="Address of the payee")
+        ] = None,
+        footer: Annotated[
+            str | None,
+            Field(max_length=1000, description="A blank line starts the next of three columns"),
+        ] = None,
+        as_of: Annotated[
+            str | None, Field(max_length=40, description="Version, e.g. Januar 2027")
+        ] = None,
+        mandate: Annotated[
+            bool | None, Field(description="Whether the page with the SEPA mandate belongs to it")
+        ] = None,
+        use_built_in: Annotated[
+            list[str] | None,
+            Field(max_length=10, description="Fields that get their built-in text back"),
+        ] = None,
+        legal_entity: EntityArg = None,
+        group: GroupArg = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Change the declaration of joining on paper of the club or of another legal entity
+        (needs mitglieder.einrichten). What you leave out stays, an empty text leaves its part
+        out. The wording of the SEPA mandate itself is fixed. With dry_run=true (default) it only
+        shows the form and the change."""
+        wanted = {
+            "intro": intro,
+            "note": note,
+            "privacy": privacy,
+            "link": link,
+            "fee": fee,
+            "mandate_note": mandate_note,
+            "address": address,
+            "footer": footer,
+            "as_of": as_of,
+            "mandate": mandate,
+        }
+        body: dict[str, Any] = {name: value for name, value in wanted.items() if value is not None}
+        if use_built_in:
+            body["use_built_in"] = use_built_in
+        if not body:
+            raise refuse(422, "Es ist nichts zu ändern.")
+        rows = await call(ctx, group, "GET", JOINING_FORMS)
+        wanted_id = await books_id(ctx, group, legal_entity) if legal_entity is not None else None
+        found = next(row for row in rows if row["books_id"] == wanted_id or not wanted_id)
+        if dry_run:
+            return plan(form=found, would_change=body)
+        path = f"{JOINING_FORMS}/{found['books_id']}"
+        return done(form=await call(ctx, group, "PATCH", path, body=body))
 
     @server.tool(annotations=READ)
     async def list_register_person_fees(

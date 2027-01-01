@@ -1,0 +1,96 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Adressbuch" (#1433, #1435, list_addresses_page in address_book/routes.py), shared by the modules that write to
+   others. Receives ``rows`` (entry and what its dialog holds), ``q``, ``can_write``, ``page_url`` and the limits. One dialog
+   serves all rows (dialog-fill.js). Who may only read sees no button. #}
+{% extends "group_base.html" %}
+{% from "address_book/_fields.html" import contact_fields with context %}
+{% block scripts %}{% if can_write %}<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Adressbuch") }}</h1>
+    <p>{{ _("Andere Vereine, Firmen und Stellen mit ihrer Anschrift.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#address-modal" data-action="{{ page_url }}" data-heading="{{ _("Neuer Eintrag") }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuer Eintrag") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+{% if rows or q %}
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col">
+      <label class="form-label" for="address-search">{{ _("Suche") }}</label>
+      <input class="form-control" type="search" id="address-search" name="q" value="{{ q }}" maxlength="{{ max_name }}" placeholder="{{ _("Name, Ansprechperson oder Ort") }}">
+    </div>
+    <div class="col-auto">
+      <button class="btn btn-outline-secondary" type="submit">{{ _("Suchen") }}</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+{% if rows %}
+<p class="nw-count">{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", rows|length) }}</p>
+<ul class="nw-list">
+  {% for each, values in rows %}
+  <li class="nw-row nw-setup-row">
+    <div class="nw-grow">
+      <strong>{{ each.name }}</strong>
+      {% if each.contact_person %}<small class="d-block nw-muted">{{ each.contact_person }}</small>{% endif %}
+      {% if each.address %}<small class="d-block nw-muted">{{ each.address.split("\n")|join(", ") }}</small>{% endif %}
+      {% if each.email %}<small class="d-block"><a class="nw-touch-link" href="mailto:{{ each.email|urlencode }}">{{ each.email }}</a></small>{% endif %}
+      {% if each.note %}<div class="nw-prep small">{{ each.note|markdown }}</div>{% endif %}
+    </div>
+    {% if can_write %}
+    <div class="nw-setup-row-actions">
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#address-modal" data-action="{{ page_url }}/{{ each.id }}" data-heading="{{ _("Eintrag ändern") }}" data-values="{{ values|tojson|forceescape }}" aria-label="{{ _("%(name)s ändern", name=each.name) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <form method="post" action="{{ page_url }}/{{ each.id }}/delete" data-confirm="{{ _("„%(name)s“ aus dem Adressbuch löschen? Schreiben behalten ihre Anschrift.", name=each.name) }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=each.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </form>
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty mt-3">
+  <i class="bi bi-person-rolodex" aria-hidden="true"></i>
+  {% if q %}
+  <strong>{{ _("Kein Eintrag gefunden.") }}</strong>
+  {% else %}
+  <strong>{{ _("Das Adressbuch ist noch leer.") }}</strong>
+  <p>{{ _("Trage zum Beispiel Vereine ein, die ihr zum Jubiläum einladet, oder Firmen, denen ihr eine Rechnung schickt.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="modal fade" id="address-modal" tabindex="-1" aria-labelledby="address-heading" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="address-heading">{{ _("Neuer Eintrag") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {{ contact_fields("address") }}
+        <div>
+          <label class="form-label" for="address-note">{{ _("Notiz") }}</label>
+          <textarea class="form-control" id="address-note" name="note" rows="2" maxlength="{{ max_note }}" aria-describedby="address-note-help"></textarea>
+          <p class="form-text" id="address-note-help">{{ _("Nur hier im Adressbuch, steht nie auf einem Schreiben.") }}</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

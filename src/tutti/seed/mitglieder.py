@@ -22,13 +22,14 @@ child without one, external guardians and a minor without a guardian (#716), and
 ``seed_register_honours`` the catalogue of honours with awarded and planned ones (#717).
 ``seed_register_qualifications`` qualifications in every state and teacher data (#718).
 ``seed_register_fees`` fee kinds, fees and bank data (#719), ``seed_register_fee_runs`` a closed
-fee run and a draft (#720).
+fee run and a draft (#720). ``seed_register_own_lists`` lists the club made itself, one of them
+with a filter and a column whose field is gone (#1439).
 """
 
 import itertools
 import secrets
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -59,6 +60,8 @@ from tutti.models import (
     HonourBasis,
     HonourIssuer,
     HonourState,
+    ListColumnKind,
+    ListGrouping,
     Loan,
     Membership,
     MembershipSource,
@@ -77,6 +80,7 @@ from tutti.models import (
     RegisterFunctionPeriod,
     RegisterHonour,
     RegisterInstrument,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonFee,
     RegisterPersonHonour,
@@ -95,20 +99,26 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder.access import FEES, READ
 from tutti.modules.mitglieder.access_links import LINK_VALID_DAYS, hash_token
-from tutti.modules.mitglieder.fields import create_field, set_field_value
+from tutti.modules.mitglieder.active_years import yearly_day
+from tutti.modules.mitglieder.fields import create_field, list_fields, set_field_value
+from tutti.modules.mitglieder.honour_settings import set_honour_settings
 from tutti.modules.mitglieder.honours import (
+    Condition,
     DueEntry,
     create_default_honours,
     create_honour,
     due_entries,
+    honorary_people,
 )
 from tutti.modules.mitglieder.membership_sync import sync_person
+from tutti.modules.mitglieder.own_lists import ColumnSpec, ListViewer, all_lists, create_list
 from tutti.modules.mitglieder.photos import store_photo
 from tutti.modules.mitglieder.register import (
     ensure_default_values,
     next_member_number,
     running_on,
 )
+from tutti.modules.mitglieder.values import create_value
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.organisation.helpers import PersonValues, add_register_people, create_person
 from tutti.seed.members import SUBJECT_PREFIX, instrument_named
@@ -643,7 +653,10 @@ EXTRA_PEOPLE = (
         _active(35),
         (Period(MH, 35 * YEAR),),
         "Altsaxophon",
-        functions=(Period("Notenwart(in)", 8 * YEAR),),
+        functions=(
+            Period("Ausschussmitglied", 28 * YEAR, 10 * YEAR),
+            Period("Notenwart(in)", 8 * YEAR),
+        ),
     ),
     _extra(
         "Gustav",
@@ -690,6 +703,7 @@ EXTRA_PEOPLE = (
         _active(22),
         (Period(MH, 22 * YEAR),),
         "Tenorhorn",
+        functions=(Period("Schriftführer(in)", 21 * YEAR, 3 * YEAR),),
     ),
     _extra("Carla", "Dorn", "Hohlweg 4", M_, 30, _active(6), (Period(MH, 6 * YEAR),), "Flöte"),
     _extra(
@@ -1271,6 +1285,100 @@ def seed_register_extras(db: Session, settings: Settings, demo: DemoRegister) ->
     db.flush()
 
 
+def seed_register_own_lists(db: Session, demo: DemoRegister) -> None:
+    """Adds the lists the demo club made itself (#1439).
+
+    A list to sign, grouped by area, the young people in landscape, the uniform sizes of one area
+    with custom fields, and an old list whose field was deleted: it still opens, says what is
+    missing and shows nobody. Only in a card index that was empty before, and only once.
+
+    :param db: Database session, the caller commits.
+    :param demo: What the seed may touch.
+    """
+    account = demo.account
+    if not demo.fresh or all_lists(db, account.id):
+        return
+    viewer = ListViewer(restricted=True, fees=True)
+    fields = {
+        field.name: field.id for field in list_fields(db, account.id, include_restricted=True)
+    }
+    area = db.scalar(
+        select(RegisterValue.id).where(
+            RegisterValue.account_id == account.id,
+            RegisterValue.kind == ValueKind.AREA,
+            RegisterValue.name == BEISPIELSTADT,
+        )
+    )
+    kind = ListColumnKind
+    create_list(
+        db,
+        account.id,
+        {
+            "name": "Teilnehmerliste mit Unterschrift",
+            "description": "Für Ausflüge und Probentage, zum Abhaken vor Ort",
+            "columns": [
+                ColumnSpec(kind.NAME),
+                ColumnSpec(kind.MOBILE),
+                ColumnSpec(kind.BLANK, label="Bezahlt"),
+                ColumnSpec(kind.BLANK, label="Unterschrift"),
+            ],
+            "group_by": ListGrouping.AREA,
+        },
+        viewer,
+    )
+    create_list(
+        db,
+        account.id,
+        {
+            "name": "Jugend bis 26",
+            "description": "Für den Zuschussantrag",
+            "columns": [
+                ColumnSpec(each)
+                for each in (kind.LAST_NAME, kind.FIRST_NAME, kind.BIRTHDAY, kind.AGE)
+            ]
+            + [
+                ColumnSpec(each)
+                for each in (kind.POSTAL_CODE, kind.CITY, kind.INSTRUMENTS, kind.JOINED)
+            ],
+            "age_to": 26,
+            "sort": "age",
+            "landscape": True,
+        },
+        viewer,
+    )
+    create_list(
+        db,
+        account.id,
+        {
+            "name": "Uniformgrößen",
+            "columns": [
+                ColumnSpec(kind.NAME),
+                ColumnSpec(kind.FIELD, field_id=fields["Konfektionsgröße"]),
+                ColumnSpec(kind.FIELD, field_id=fields["Uniform ausgegeben am"]),
+                ColumnSpec(kind.BLANK, label="Passt noch"),
+            ],
+            "area_id": area,
+        },
+        viewer,
+    )
+    old = create_list(
+        db,
+        account.id,
+        {
+            "name": "Lehrgang D1",
+            "description": "Von der letzten Jugendleitung",
+            "columns": [ColumnSpec(kind.NAME), ColumnSpec(kind.EMAIL)],
+        },
+        viewer,
+    )
+    # What stays of a deleted custom field: its name
+    old.field_name, old.field_value = "Lehrgang", "D1"
+    old.columns.append(
+        RegisterOwnListColumn(account_id=account.id, position=2, kind=kind.FIELD, label="Lehrgang")
+    )
+    db.flush()
+
+
 def seed_register_relations(db: Session, demo: DemoRegister) -> None:
     """Adds the family of the demo club: relations, external people and minors (#716).
 
@@ -1405,15 +1513,78 @@ def seed_register_relations(db: Session, demo: DemoRegister) -> None:
     db.flush()
 
 
+def _seed_former_club(db: Session, demo: DemoRegister) -> None:
+    """Gives an active member earlier years in another club of the association (#1440).
+
+    Those years make them due for a pin of the association, but not for the one of the club that
+    only counts its own time.
+
+    :param db: Database session, the caller commits.
+    :param demo: What the seed may touch.
+    """
+    account = demo.account
+    former = create_value(
+        db,
+        account.id,
+        ValueKind.STATUS,
+        "Aktiv in einem anderen Verein",
+        meaning=StatusMeaning.ACTIVE,
+        other_club=True,
+    )
+    base = today()
+    # Old enough for 18 years of music before, and only a few in this club
+    period = db.scalar(
+        select(RegisterStatusPeriod)
+        .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
+        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+        .where(
+            RegisterPerson.account_id == account.id,
+            RegisterPerson.birth_date < yearly_day(base, base.year - 40),
+            RegisterValue.meaning == StatusMeaning.ACTIVE,
+            RegisterStatusPeriod.valid_from > yearly_day(base, base.year - 12),
+            RegisterStatusPeriod.valid_to.is_(None),
+        )
+        .order_by(RegisterStatusPeriod.valid_from, RegisterPerson.member_number)
+        .limit(1)
+    )
+    if period is None or period.valid_from is None:
+        return
+    db.add(
+        RegisterStatusPeriod(
+            person_id=period.person_id,
+            value_id=former.id,
+            valid_from=yearly_day(period.valid_from, period.valid_from.year - 18),
+            valid_to=period.valid_from - timedelta(days=1),
+            counts_for_honours=True,
+        )
+    )
+
+
+# Functions whose years count for the honorary membership of the demo club (#1441)
+HONORARY_OFFICES = ("1. Vorsitzende(r)", "Schriftführer(in)", "Ausschussmitglied")
+# Functions that count together for the honour for work on the board (#1454)
+BOARD_OFFICES = (
+    "1. Vorsitzende(r)",
+    "2. Vorsitzende(r)",
+    "Kassier(in)",
+    "Schriftführer(in)",
+)
+
+
 def seed_register_honours(db: Session, demo: DemoRegister) -> None:
     """Adds the honours of the demo club: the catalogue, awarded and planned honours (#717).
 
     The default catalogue (steps of an association and of the club under neutral names) and one
-    honour each for supporting years and for the whole membership (#1404) are created and computed
-    from the periods of the people: up to three people who reached a step by the end
-    of last year got it at last year's concert, up to two who reach one this year are planned for
-    it, the others stay on the list of the honours falling due; next year has some more. Left alone
-    where the club has a catalogue already or the card index held other people.
+    honour each for supporting years and for the whole membership (#1404) and one only for the time
+    in the own club (#1440) are created, one for the years in several functions of the board
+    together (#1454), and the honorary membership with three conditions (#1441):
+    somebody meets one, and somebody has it awarded but not the status yet. Somebody active was in
+    another club before, and both rules for all honours are on (#1440, #1442). What falls due is
+    computed from the periods of the people: up to three people who reached a step by the end of
+    last year got it at last year's concert, up to two who reach one this year are planned for it,
+    the others stay on the list of the honours falling due; next year has some more. An honour
+    planned for an honorary member shows the hint that they get none of the club any more. Left
+    alone where the club has a catalogue already or the card index held other people.
 
     :param db: Database session, the caller commits.
     :param demo: What the seed may touch.
@@ -1440,6 +1611,54 @@ def seed_register_honours(db: Session, demo: DemoRegister) -> None:
             min_active_years=least,
             max_years_after_end=5,
         )
+    club_pin = create_honour(
+        db,
+        account.id,
+        "Vereinsnadel 20 aktive Jahre",
+        basis=HonourBasis.ACTIVE_YEARS,
+        years=20,
+        own_club_only=True,
+    )
+
+    def offices(names: tuple[str, ...]) -> Sequence[uuid.UUID]:
+        """Finds functions of the value list.
+
+        :param names: Their names.
+        :return: The ids in the order of the list.
+        """
+        return db.scalars(
+            select(RegisterValue.id)
+            .where(
+                RegisterValue.account_id == account.id,
+                RegisterValue.kind == ValueKind.FUNCTION,
+                RegisterValue.name.in_(names),
+            )
+            .order_by(RegisterValue.position)
+        ).all()
+
+    honorary_honour = create_honour(
+        db,
+        account.id,
+        "Ehrenmitgliedschaft",
+        basis=HonourBasis.CONDITIONS,
+        conditions=[Condition(50), Condition(40, 10), Condition(20, 15)],
+        office_value_ids=offices(HONORARY_OFFICES),
+        grants_honorary=True,
+    )
+    create_honour(
+        db,
+        account.id,
+        "Verdienstnadel für Vorstandsarbeit",
+        issuer=HonourIssuer.ASSOCIATION,
+        basis=HonourBasis.FUNCTION_YEARS,
+        years=5,
+        office_value_ids=offices(BOARD_OFFICES),
+        max_years_after_end=5,
+    )
+    set_honour_settings(
+        db, account.id, active_covers_supporting=True, honorary_ends_club_honours=True
+    )
+    _seed_former_club(db, demo)
     db.flush()
     year = today().year
 
@@ -1458,7 +1677,32 @@ def seed_register_honours(db: Session, demo: DemoRegister) -> None:
                 picked.append(entry)
         return picked
 
-    for entry in first_per_person(due_entries(db, account.id, year - 1), 3):
+    # The honorary membership (#1441): one person has it awarded and waits for the status, the
+    # others stay on the list
+    reached = [
+        entry
+        for entry in due_entries(db, account.id, year - 1)
+        if entry.honour.id == honorary_honour.id
+    ]
+    for entry in reached[:1]:
+        db.add(
+            RegisterPersonHonour(
+                account_id=account.id,
+                person_id=entry.person.id,
+                honour_id=honorary_honour.id,
+                state=HonourState.AWARDED,
+                year=year - 1,
+                awarded_on=date(year - 1, 11, 12),
+                occasion="Generalversammlung",
+            )
+        )
+    db.flush()
+    others = [
+        entry
+        for entry in due_entries(db, account.id, year - 1)
+        if entry.honour.id != honorary_honour.id
+    ]
+    for entry in first_per_person(others, 3):
         db.add(
             RegisterPersonHonour(
                 account_id=account.id,
@@ -1471,12 +1715,38 @@ def seed_register_honours(db: Session, demo: DemoRegister) -> None:
             )
         )
     db.flush()
-    for entry in first_per_person(due_entries(db, account.id, year), 2):
+    others = [
+        entry
+        for entry in due_entries(db, account.id, year)
+        if entry.honour.id != honorary_honour.id
+    ]
+    for entry in first_per_person(others, 2):
         db.add(
             RegisterPersonHonour(
                 account_id=account.id,
                 person_id=entry.person.id,
                 honour_id=entry.honour.id,
+                state=HonourState.PLANNED,
+                year=year,
+                occasion="Generalversammlung",
+            )
+        )
+    # Planned before the honorary membership: it stays in the list with a hint (#1442)
+    honorary = db.scalar(
+        select(RegisterPerson)
+        .where(
+            RegisterPerson.id.in_(honorary_people(db, account.id, date(year, 12, 31))),
+            RegisterPerson.no_honours.is_(False),
+        )
+        .order_by(RegisterPerson.member_number)
+        .limit(1)
+    )
+    if honorary is not None:
+        db.add(
+            RegisterPersonHonour(
+                account_id=account.id,
+                person_id=honorary.id,
+                honour_id=club_pin.id,
                 state=HonourState.PLANNED,
                 year=year,
                 occasion="Generalversammlung",
@@ -1584,6 +1854,15 @@ def seed_register_qualifications(db: Session, demo: DemoRegister) -> None:
     db.flush()
 
 
+# What the declaration of joining says beyond the built-in texts (#1429)
+JOINING_FORM = {
+    "link": "https://www.example.org/datenschutz",
+    "address": "Musterweg 1\n12345 Beispielstadt",
+    "footer": "Stadtkapelle Beispielstadt e.V.\nMusterweg 1\n12345 Beispielstadt\n\n"
+    "Telefon 07000 123456\nvorstand@example.org\nwww.example.org\n\n"
+    "Beispielbank\nIBAN DE02 1203 0000 0000 2020 51",
+    "as_of": "Januar 2027",
+}
 # Published example IBANs with a valid check digit; they belong to nobody
 _DEMO_IBANS = ("DE89370400440532013000", "AT611904300234573201", "DE02120300000000202051")
 
@@ -1622,11 +1901,12 @@ def _seed_fee_kinds(db: Session, account: Account, people: list[RegisterPerson])
     ]
     db.add_all(kinds)
     db.flush()
-    db.add(
-        RegisterSettings(
-            account_id=account.id, creditor_id="DE98ZZZ09999999999", honorary_exempt=True
-        )
-    )
+    # The honours may have created the row of the club before (``set_honour_settings``)
+    stored = db.get(RegisterSettings, account.id) or RegisterSettings(account_id=account.id)
+    stored.creditor_id = "DE98ZZZ09999999999"
+    stored.honorary_exempt = True
+    stored.joining_form = JOINING_FORM
+    db.add(stored)
     active, youth, supporter, family = kinds
     start = today().replace(month=1, day=1)
     plan = (
@@ -2075,13 +2355,23 @@ def seed_register_start(db: Session, demo: DemoRegister) -> None:
     """Makes the start page of the demo show something under "Demnächst" (#725).
 
     The birth date of one person who consented to the birthday moves to a day five days ahead,
-    and the first mandate that is still running is signed so that it expires in a month. Both are
-    left alone once the start page already lists such an entry, so a second run changes nothing.
+    and the first mandate that is still running is signed so that it expires in a month. The two
+    oldest who consented get a round birthday this year (#1438). Each is left alone once there is
+    such an entry, so a second run changes nothing.
 
     :param db: Database session, the caller commits.
     :param demo: What the seed may touch.
     """
+    from tutti.modules.mitglieder.active_years import yearly_day
     from tutti.modules.mitglieder.fees import MANDATE_EXPIRY_MONTHS, add_months
+    from tutti.modules.mitglieder.lists import (
+        ROUND_BIRTHDAYS,
+        ROUND_FROM,
+        build_list,
+        collect_people,
+        is_round,
+    )
+    from tutti.modules.mitglieder.people import PeopleFilter
     from tutti.modules.mitglieder.start import mandates_expiring, occasions
 
     now = today()
@@ -2102,6 +2392,18 @@ def seed_register_start(db: Session, demo: DemoRegister) -> None:
         if person is not None and person.birth_date is not None:
             ahead = now + timedelta(days=5)
             person.birth_date = date(ahead.year - 30, ahead.month, min(ahead.day, 28))
+            db.flush()
+    everybody = PeopleFilter(sort="name")
+    if not build_list(db, account.id, ROUND_BIRTHDAYS, everybody).rows:
+        rows, _more = collect_people(db, account.id, everybody)
+        shown = [row for row in rows if row.birthday is not None and row.person.id in own]
+        for row in sorted(shown, key=lambda each: each.birthday or now)[:2]:
+            if row.birthday is None:
+                continue
+            age = max(now.year - row.birthday.year, ROUND_FROM)
+            while not is_round(age):
+                age += 1
+            row.person.birth_date = yearly_day(row.birthday, now.year - age)
     if not mandates_expiring(db, account.id, now):
         bank = db.scalars(
             select(RegisterBankAccount)

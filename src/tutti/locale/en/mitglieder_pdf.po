@@ -79,6 +79,18 @@ msgstr "Phone list"
 msgid "Jubiläen"
 msgstr "Anniversaries"
 
+msgid "Runde Geburtstage"
+msgstr "Milestone birthdays"
+
+msgid "50, 60, 70, 75, 80 … eines Kalenderjahrs, nur mit Einwilligung."
+msgstr "50, 60, 70, 75, 80 … of a calendar year, only with consent."
+
+msgid "Das Jahr muss eine Zahl sein."
+msgstr "The year must be a number."
+
+msgid "Adressen, Telefon, Geburtstage und Formulare zum Ausdrucken."
+msgstr "Addresses, phone numbers, birthdays and forms to print."
+
 msgid "Mitglieder je Bereich"
 msgstr "Members by area"
 

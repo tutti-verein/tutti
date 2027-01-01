@@ -28,7 +28,7 @@ from tutti.flash import flash
 from tutti.forms import read_day
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _, _l
-from tutti.models import FeeRhythm, PaymentMethod, RegisterPerson, ValueKind
+from tutti.models import PaymentMethod, RegisterPerson, ValueKind
 from tutti.modules.mitglieder import fee_entities, values
 from tutti.modules.mitglieder import fees as service
 from tutti.modules.mitglieder.access import (
@@ -37,7 +37,7 @@ from tutti.modules.mitglieder.access import (
     account_scope,
 )
 from tutti.modules.mitglieder.fee_charges import person_account
-from tutti.modules.mitglieder.fee_periods import period_label
+from tutti.modules.mitglieder.fee_periods import RHYTHM_LABELS, period_label
 from tutti.modules.mitglieder.people import RegisterPersonError, find_person
 from tutti.templating import templates
 
@@ -45,12 +45,6 @@ kind_router = APIRouter(prefix="/g/{slug}/register/fee-kinds", tags=["register"]
 fee_router = APIRouter(prefix="/g/{slug}/register/people/{person_id}/fees", tags=["register"])
 bank_router = APIRouter(prefix="/g/{slug}/register/people/{person_id}/bank", tags=["register"])
 
-RHYTHM_LABELS = {
-    FeeRhythm.YEARLY: _l("jährlich"),
-    FeeRhythm.HALF_YEARLY: _l("halbjährlich"),
-    FeeRhythm.QUARTERLY: _l("vierteljährlich"),
-    FeeRhythm.MONTHLY: _l("monatlich"),
-}
 METHOD_LABELS = {
     PaymentMethod.DIRECT_DEBIT: _l("Lastschrift"),
     PaymentMethod.TRANSFER: _l("Überweisung"),

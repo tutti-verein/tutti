@@ -30,9 +30,19 @@ from tutti.clock import today
 from tutti.config import Settings
 from tutti.home_blocks.kinds import HomeEntry
 from tutti.home_blocks.service import home_blocks
-from tutti.models import Group, MemberInstrument, Membership, PlanningPerson, PlanningProject, Role
+from tutti.models import (
+    Group,
+    MemberInstrument,
+    Membership,
+    PartRequestReason,
+    PlanningPerson,
+    PlanningProject,
+    Role,
+)
 from tutti.models.setlist import SetlistKind, SetlistStatus
 from tutti.modules import MODULES, group_admin_sections, group_nav_sections, overview_sections
+from tutti.modules.noten.part_requests.service import Wanted, member_person
+from tutti.modules.noten.part_requests.service import create as create_requests
 from tutti.modules.organisation.helpers import PersonValues, create_person
 from tutti.modules.organisation.shifts import (
     AreaValues,
@@ -174,7 +184,7 @@ def test_more_entries_cost_no_more_queries(
     """Tasks, shifts and setlists of three projects are read with the queries of one (#376)."""
 
     def fill(name: str, amount: int) -> None:
-        """Adds a project with shifts, tasks and setlists.
+        """Adds a project with shifts, tasks, setlists and requests for printed parts.
 
         :param name: Name of the project.
         :param amount: How many of each.
@@ -191,9 +201,17 @@ def test_more_entries_cost_no_more_queries(
             event = make_setlist(
                 db_session, group, f"{name} {number}", event_date=today() + timedelta(days=number)
             )
-            add_piece_entry(
-                db_session, event, make_score_set(db_session, group, f"{name} {number}")
+            score_set = make_score_set(db_session, group, f"{name} {number}")
+            add_piece_entry(db_session, event, score_set)
+            create_requests(
+                db_session,
+                group,
+                member.user,
+                member_person(member),
+                [Wanted(score_set, "")],
+                PartRequestReason.LOST,
             )
+        db_session.commit()
 
     def queries() -> int:
         """Counts the SELECT statements of the whole start page.
@@ -249,7 +267,9 @@ def test_the_keys_and_places_of_the_blocks_are_unique() -> None:
         "shifts",
         "signatures",
         "expenses",
+        "part-requests",
         "receipts",
+        "my-part-requests",
         "folder",
     ]
     assert len({block.position for block in blocks}) == len(blocks)

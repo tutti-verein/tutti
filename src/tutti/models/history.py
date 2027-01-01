@@ -9,13 +9,24 @@ without an account are anonymised once their object is deleted or retired.
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from tutti.models.base import Base, utc_now
+from tutti.models.base import Base, string_enum, utc_now
+
+
+class EventOrigin(StrEnum):
+    """Where a change was made (#1458)."""
+
+    WEB = "web"
+    # Everything that works with a token of the API: the apps, also a program of the club
+    APP = "app"
+    # An AI assistant, through the MCP server
+    ASSISTANT = "assistant"
 
 
 class ObjectEvent(Base):
@@ -24,6 +35,9 @@ class ObjectEvent(Base):
     __tablename__ = "object_events"
     __table_args__ = (
         Index("ix_object_events_object", "group_id", "kind", "object_id", "occurred_at"),
+        # The change log of the whole group, newest first, and its filter by person (#1458)
+        Index("ix_object_events_group_time", "group_id", "occurred_at", "seq"),
+        Index("ix_object_events_actor", "group_id", "actor_id", "occurred_at", "seq"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -40,6 +54,8 @@ class ObjectEvent(Base):
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # Name of the actor at the time, stays when the user is gone
     actor_name: Mapped[str | None]
+    # Empty for events from before #1458 and for those of the nightly jobs and the worker
+    origin: Mapped[EventOrigin | None] = mapped_column(string_enum(EventOrigin))
     # Details of the event, e.g. changed fields as {"field": [old, new]}
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     note: Mapped[str | None]

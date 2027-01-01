@@ -351,18 +351,19 @@ Einmal je Gruppe, bevor die erste Sitzung entsteht (#593). Alle Routen brauchen 
 
 1. **Rubriken:** `POST …/committee/rubrics/defaults` legt die üblichen Rubriken an (Vorstand, Musik, Jugend, …) und ergänzt nur, was fehlt. Eigene kommen mit `POST …/committee/rubrics` und `name`, `PUT …/committee/rubrics/order` sortiert sie. Eine benutzte Rubrik lässt sich nur archivieren.
 2. **Vorlage:** `POST …/committee/templates` mit `name`, `title`, `location`, Zeiten und `sections` (je Rubrik die Bausteine und eine Textvorgabe). Die erste Vorlage ist der Standard, `is_default` stellt eine andere ein. `POST …/templates/{committee_template_id}/copy` kopiert sie.
-3. **Besetzung:** `POST …/committee/seats` je Person mit `membership_id` (oder freiem `name`), `function` und `short_name`. Daraus entsteht die Teilnehmerliste neuer Sitzungen. Die Besetzung vergibt keine Rechte: Wer die Protokolle lesen soll, braucht eine Rolle mit `ausschuss.lesen`. `PATCH …/seats/{seat_id}` mit `ends_on` lässt jemanden ausscheiden.
+3. **Besetzung:** `POST …/committee/seats` je Person mit `membership_id` (oder freiem `name`), `function` und `short_name`. Daraus entsteht die Teilnehmerliste neuer Sitzungen, ohne Personen, die nur ein Amt außerhalb des Ausschusses haben (Kassenprüfung), und, sobald die Gruppe Ämter hat, ohne Plätze ohne Amt. Die Besetzung vergibt keine Rechte: Wer die Protokolle lesen soll, braucht eine Rolle mit `ausschuss.lesen`. `PATCH …/seats/{seat_id}` mit `ends_on` lässt jemanden ausscheiden.
 
 ## Sitzung planen
 
 Vor der Sitzung (#594). Die Einrichtung (Rubriken, Vorlage, Besetzung) steht davor, siehe [Ausschuss einrichten](#ausschuss-einrichten). Lesen braucht `ausschuss.lesen`, alles Planen `ausschuss.schreiben`, Sitzung löschen `ausschuss.freigeben`, Vorlage speichern `ausschuss.vorlagen`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
 
-1. **Anlegen:** `POST …/committee/meetings` mit `day`, optional `template_id` (sonst die Standardvorlage). Titel, Ort und Zeiten kommen aus der Vorlage, wo sie fehlen, die Rubriken werden zu Abschnitten, die Besetzung des Tages zur Teilnahme mit Status `expected`. Ohne Titel und ohne Vorlage antwortet der Server mit `422`.
+1. **Anlegen:** `POST …/committee/meetings` mit `day`, optional `template_id` (sonst die Standardvorlage). Titel, Ort und Zeiten kommen aus der Vorlage, wo sie fehlen, die Rubriken werden zu Abschnitten, die Mitglieder des Ausschusses an diesem Tag zur Teilnahme mit Status `expected`. Ohne Titel und ohne Vorlage antwortet der Server mit `422`.
 2. **Punkte:** `POST …/meetings/{meeting_id}/items` mit `section_id` und `title` (die Vorbereitung beginnt mit der Textvorgabe der Vorlage). Ändern und Löschen laufen über `PATCH` und `DELETE …/items/{committee_item_id}` und tragen die `version` des Punkts: Hat jemand ihn inzwischen geändert, antwortet der Server mit `409`; die App lädt die Sitzung neu und zeigt beide Stände.
 3. **Reihenfolge:** `PUT …/meetings/{meeting_id}/order` mit `section_ids` und `item_ids` (je Abschnitt die Punkte in Reihenfolge) sortiert alles in einem Aufruf, ein Punkt unter einem anderen Abschnitt wandert dorthin.
 4. **Offene Punkte übernehmen:** `GET …/meetings/{meeting_id}/carry-over` zeigt die offenen Punkte der vorigen Sitzung, `POST` mit `item_ids` übernimmt die gewählten in den Abschnitt derselben Rubrik.
-5. **Eigene Teilnahme:** `PUT …/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht in der Besetzung sitzt, bekommt `422`; für eine Sitzung, die nicht geplant ist oder läuft, kommt `409`. Dafür genügt `ausschuss.lesen`.
+5. **Eigene Teilnahme:** `PUT …/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht zum Ausschuss gehört und nicht auf der Liste steht, bekommt `422`; für eine Sitzung, die nicht geplant ist oder läuft, kommt `409`. Dafür genügt `ausschuss.lesen`.
 6. **Absagen und Vorlage:** `POST …/cancel` sagt eine geplante oder laufende Sitzung ab, `POST …/reinstate` setzt sie wieder an. `POST …/save-as-template` mit `name` speichert den Aufbau (ohne Punkte und Personen) als neue Vorlage.
+7. **Regeln:** Die Sitzung hat die Regeln der Vorlage kopiert. Solange sie `planned` ist, ändert `PATCH …/meetings/{meeting_id}` mit `rules` sie nur für diese Sitzung (#1449, braucht `ausschuss.vorlagen`), danach antwortet der Server mit `409`.
 
 **Vertraulichkeit:** Punkte mit `confidential: true` fehlen ohne `ausschuss.vertraulich` vollständig, auch in den Zählungen (`items`) und in der Nummerierung (`number`); ihre Ids antworten mit `404`. Nur `GET …/meetings/{meeting_id}/signatures` sagt mit `confidential_left_out`, dass einem geschlossenen Protokoll welche fehlen. Einen Punkt vertraulich setzen verlangt das Recht (`403`). Ein KI-Assistent über den [MCP-Server](../mcp.md) hat `ausschuss.vertraulich` nie, auch wenn das Mitglied es hat (#602): Für ihn gilt alles hier wie ohne das Recht, auch für `call_api`; kein Header und kein Parameter der Anfrage schaltet das ein oder aus. Ein geschlossenes Protokoll (`signing`, `final`) und eine neuere Version eines Punkts antworten mit `409`.
 
@@ -395,8 +396,18 @@ Für die Bausteine einer Sitzung (#596). Lesen braucht `ausschuss.lesen`, Schrei
 1. **Termine:** `POST …/committee/appointments` mit `title` und `starts_on`. Ein eigener Termin (`origin: own`) ist `accepted` oder `cancelled`. Eine Einladung (`origin: invitation`) beginnt als `open`, wird zu `polling`, `accepted`, `declined` oder `cancelled`. `PATCH …/appointments/{appointment_id}` ändert, ein Statuswechsel setzt `reply_sent` zurück. Es gibt keine `version`: Die letzte Änderung gewinnt.
 2. **Projekt:** `project_id` verknüpft ein Projekt der Organisation, `project` in der Antwort nennt es. Beides braucht `organisation.lesen`; ohne das Recht ist `project` immer `null` und `project_id` ergibt `422`.
 3. **Hinweise:** `hints` der Liste zeigen Überschneidungen (`overlap`) und Termine am selben Wochenende (`same_weekend`) unter den Terminen der Antwort. Filter `status`, `starts_on`, `ends_on` verkleinern die Antwort und damit die Hinweise.
-4. **Geburtstage:** `POST …/committee/birthdays` mit `name` und `day`; `member_kind` ist `active`, `supporting` oder `honorary`, `gift_amount` ein Eurobetrag. Ein Geburtstag wird ein Jahr nach seinem Tag gelöscht, einen Verlauf gibt es nicht.
+4. **Geburtstage:** `POST …/committee/birthdays` mit `name` und `day`; `member_kind` ist `active`, `supporting` oder `honorary`, `gift_amount` ein Eurobetrag. Ein Geburtstag wird ein Jahr nach seinem Tag gelöscht, einen eigenen Verlauf gibt es nicht.
 5. **In der Sitzung:** Hat ein Abschnitt den Baustein `appointments` oder `birthdays`, liefert `GET …/meetings/{meeting_id}` ihren Inhalt je Abschnitt in `appointments` und `birthdays`. Eine abgeschlossene Sitzung zeigt die Termine mit dem Stand beim Abschluss, `birthdays` ist dann leer (#1112).
+
+## Schreiben an andere Vereine
+
+Für Einladungen und Briefe im Design der Gruppe (#1433). Lesen braucht `ausschuss.lesen`, Schreiben `ausschuss.schreiben`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Adressen:** `POST /g/{slug}/addresses` füllt das Adressbuch der Gruppe, `GET /g/{slug}/addresses?q=` sucht darin. Es gehört zum Kern, auch der Kassier nutzt es (#1435).
+2. **Entwurf:** `POST …/committee/letters` mit `subject` oder `letter_template_id`, dazu `project_id` und `recipients`. Ein Empfänger ist ein Eintrag des Adressbuchs (`address_id`) oder hat eigene Angaben (`name` und weitere). Ein Empfänger aus dem Adressbuch folgt ihm, solange das Schreiben ein Entwurf ist.
+3. **Ansehen und ändern:** `GET …/letters/{letter_id}/pdf` zeigt das PDF, `PATCH …/letters/{letter_id}` ändert den Entwurf. `open_points` nennt Platzhalter ohne Wert.
+4. **Verschicken:** Tutti verschickt nichts. Die App teilt das PDF, mit `recipient_id` je Empfänger, über das System des Geräts. Danach legt `POST …/letters/{letter_id}/mark-sent` das PDF ab und schließt das Schreiben, jede Änderung ergibt dann `409`.
+5. **Wiederverwenden:** `POST …/letters/{letter_id}/copy` legt einen neuen Entwurf an.
 
 ## Aufgabe aus dem Protokoll anlegen und abhaken
 
@@ -454,7 +465,7 @@ Themen sammeln, vorschlagen und aufnehmen (#598). Lesen braucht `ausschuss.lesen
 Was die App einem Mitglied vor der Sitzung zeigt und zulässt (#601). Lesen braucht `ausschuss.lesen`, die eigene Teilnahme genügt damit; Themen einreichen `ausschuss.schreiben`. Das Modul `ausschuss` muss in `modules` von `GET /me` stehen, die Rechte stehen in `permissions` der Gruppe.
 
 1. **Sitzung und Tagesordnung:** `GET …/committee/meetings` (die nächsten zuerst) und `GET …/committee/meetings/{meeting_id}` mit Abschnitten, Punkten, Vorbereitung und Teilnahme. Offline kommt dasselbe aus dem [Abgleich des Ausschusses](#ausschuss-offline-abgleichen).
-2. **Teilnahme melden:** `PUT …/committee/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht in der Besetzung sitzt, bekommt `422`. Ohne Netz merkt sich die App die Antwort und sendet sie später; es gilt die zuletzt gesendete.
+2. **Teilnahme melden:** `PUT …/committee/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht zum Ausschuss gehört und nicht auf der Liste steht, bekommt `422`. Ohne Netz merkt sich die App die Antwort und sendet sie später; es gilt die zuletzt gesendete.
 3. **Thema einreichen:** `POST …/committee/topics` mit `title` und optional `description`, `rubric_id` und `wanted_for`. `confidential: true` verlangt `ausschuss.vertraulich` (`403`). Das Thema bekommt den Stand `requested` und taucht in den Vorschlägen der Sitzung auf (`GET …/meetings/{meeting_id}/topic-suggestions`).
 4. **Eigene Aufgaben:** `GET …/committee/mine/tasks` zeigt die offenen und die zuletzt erledigten Aufgaben, siehe [Aufgabe abhaken](#aufgabe-abhaken).
 5. **Unterlagen:** `GET …/committee/meetings/{meeting_id}/documents` nennt die Dokumente und Links, die Datei lädt `file_path` einzeln. Dateien und alles Vertrauliche gibt es nur mit Netz.
@@ -514,7 +525,8 @@ Die App hält die Kartei des Vereins offline vor (#726): die Personen als ganzes
 4. **`403` oder `404`:** Fehlt `mitglieder.lesen` oder ist das Modul in der Gruppe aus, löscht die App die lokale Kartei samt dem Cursor und zeigt sie nicht mehr. Der Cursor muss mit weg: Bekommt das Mitglied dasselbe Recht zurück, gilt er sonst wieder und liefert nur die Änderungen seither.
 5. **Ein Verein, eine Kartei:** Die Kartei gehört dem Verein. Hat die App mehrere Gruppen desselben Vereins mit dem Modul, hält sie die Kartei nur einmal; der Cursor gehört aber der Gruppe, in der er ausgegeben wurde.
 6. **Nicht offline:** `memo` und `access_link` kommen nie (immer `null`). Felder mit Sichtbarkeit `bearbeiten` und Fotos nicht freigegebener Personen nur mit `mitglieder.bearbeiten`. Fotos lädt die App einzeln über `GET …/people/{person_id}/photo`.
-7. **Abgeleitete Werte:** `age`, `minor`, `main_status`, `current` und `active_years` gelten für den Tag der Antwort; die App rechnet sie bei Bedarf selbst neu.
+7. **Abgeleitete Werte:** `age`, `minor`, `main_status`, `current` und `active_years` gelten für den Tag der Antwort; die App rechnet sie bei Bedarf selbst neu. `guardian_missing` kommt mit dem Delta neu, wenn eine Beziehung zu Erziehungsberechtigten dazukommt oder wegfällt; am 18. Geburtstag endet es ohne neue Lieferung, die App wertet es nur zusammen mit `minor` aus.
+8. **Profilbilder:** Ändert sich das Profilbild des verknüpften Logins, kommt die Person mit neuem `photo` im Delta, sofern sie kein eigenes Foto in der Kartei hat. Einem neuen Namen des Logins oder eines Instruments folgt das Delta nicht.
 
 ## Buchhaltung offline abgleichen
 
@@ -523,7 +535,7 @@ Die App des Kassiers hält die Bücher des Vereins offline vor (#706): Stammdate
 1. **Vollabgleich:** `GET /g/{slug}/accounting/sync` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Nach der letzten Seite löscht die App alles Lokale der Bücher, was der Vollabgleich nicht genannt hat, und speichert den letzten `cursor`.
 2. **Delta:** `GET …/accounting/sync?since=<cursor>`, seitenweise bis `has_more` falsch ist. Jedes Objekt ersetzt den gespeicherten Stand ganz, auch die Zeilen und `document_ids` einer Buchung. `deleted` entfernt Objekte. Den Cursor speichert die App nach jeder übernommenen Seite.
 3. **Reihenfolge:** Ein Objekt kann eines nennen, das erst auf einer späteren Seite kommt. Die App prüft Verweise deshalb erst nach der letzten Seite.
-4. **Belege:** Der Abgleich nennt nur die Angaben. Die Datei lädt die App einzeln über `GET …/accounting/documents/{accounting_document_id}/file`, am besten erst beim Öffnen oder im WLAN. Mit `sha256` erkennt sie, ob sie die Datei schon hat.
+4. **Belege:** Der Abgleich nennt nur die Angaben. Die Datei lädt die App einzeln über `GET …/accounting/documents/{accounting_document_id}/file`, am besten erst beim Öffnen oder im WLAN. Mit `sha256` erkennt sie, ob sie die Datei schon hat. `waiting` sagt, ob der Beleg noch auf eine Buchung wartet, auch bei Belegen von Sachspenden, die selbst nicht im Abgleich sind. Für Belege, die sie vor diesem Feld geladen hat, macht die App einmal einen Vollabgleich.
 5. **Abgeleitete Zahlen:** Bestände, Summen, Rest des Budgets und „storniert“ rechnet die App aus den Buchungen. Entwürfe zählen nicht. Anfangsbestände (`opening_balances`) und Budget (`budget_lines`) stehen am Geschäftsjahr, ändert sich eins davon, kommt das ganze Jahr wieder. Online liefert `GET …/accounting/overview` die fertigen Zahlen. Der Bestand dort ist der von heute, Buchungen mit späterem Datum stehen getrennt in `upcoming`.
 6. **`410` mit `cursor_expired`:** wieder bei Schritt 1 beginnen (90 Tage kein Abgleich, Mitglieder, Module oder Verein der Gruppe oder eigene Rechte geändert, Cursor unlesbar).
 7. **`403` oder `404`:** Fehlt `buchhaltung.lesen` oder ist das Modul in der Gruppe aus, löscht die App die Bücher samt den geladenen Belegen und dem Cursor und zeigt sie nicht mehr.

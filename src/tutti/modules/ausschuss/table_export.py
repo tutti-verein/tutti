@@ -4,8 +4,9 @@
 Tables of the offices, settings and seats, the rubrics and their responsibles, templates, meetings
 with their versions, attendance, sections, topics and their responsibles, the sent reminders,
 agenda items, decisions, tasks and their people, appointments, birthdays, documents (as files),
-signatures, regulations with versions, sections and paragraphs, and the elections with their
-candidates. Each schema is a constant, ``committee_tables`` fills them with
+signatures, regulations with versions, sections and paragraphs, the elections with their
+candidates, and the letters with recipients, address book and templates (``letter_export.py``,
+#1433). Each schema is a constant, ``committee_tables`` fills them with
 rows; ``docs/export.md`` documents every column (``tests/test_export_docs.py``).
 
 Rules: every row has its ``id``; a reference is ``<x>_id`` plus the readable name beside it; a
@@ -78,6 +79,7 @@ from tutti.models import (
     CommitteeTopicResponsible,
     Group,
 )
+from tutti.modules.ausschuss.letter_export import LETTER_ORDER, LETTER_SCHEMAS, letter_tables
 from tutti.modules.ausschuss.visibility import confidential_object_ids
 
 _TEXT, _INT, _DECIMAL, _BOOL, _DATE, _DATETIME, _ID = (
@@ -147,6 +149,8 @@ COMMITTEE_SETTINGS_SCHEMA = TableSchema(
         ExportColumn("reminders_enabled", "Erinnerungen an Zuständige", _BOOL),
         ExportColumn("reminder_days_before", "Erinnerung: Tage vor der Sitzung", _INT),
         ExportColumn("reminder_hour", "Erinnerung: Uhrzeit (Stunde)", _INT),
+        ExportColumn("letter_sender", "Schreiben: Absender", _TEXT),
+        ExportColumn("letter_footer", "Schreiben: Fußzeile", _TEXT),
         ExportColumn("updated_at", "Geändert am", _DATETIME),
     ),
 )
@@ -708,6 +712,7 @@ TABLE_SCHEMAS: tuple[TableSchema, ...] = (
     COMMITTEE_BYLAW_PARAGRAPHS_SCHEMA,
     COMMITTEE_ELECTIONS_SCHEMA,
     COMMITTEE_ELECTION_CANDIDATES_SCHEMA,
+    *LETTER_SCHEMAS,
 )
 
 
@@ -802,6 +807,8 @@ def _setup_tables(
                             "reminders_enabled",
                             "reminder_days_before",
                             "reminder_hour",
+                            "letter_sender",
+                            "letter_footer",
                         )
                     },
                     "updated_at": settings.updated_at if settings else None,
@@ -1510,6 +1517,7 @@ _ORDER: tuple[tuple[Any, tuple[str, ...]], ...] = (
     (CommitteeBylawParagraph, ("section_id", "sort")),
     (CommitteeElection, ("meeting_id", "position")),
     (CommitteeElectionCandidate, ("election_id", "position")),
+    *LETTER_ORDER,
 )
 # Columns that name a user, to resolve their names with one query
 _USER_COLUMNS = (
@@ -1529,7 +1537,7 @@ def committee_tables(db: Session, group: Group) -> ModuleTables:
 
     :param db: Database session.
     :param group: The group to export.
-    :return: The tables of ``TABLE_SCHEMAS`` and the files of the documents.
+    :return: The tables of ``TABLE_SCHEMAS`` and the files of the documents and sent letters.
     """
     rows = {
         model: group_rows(db, model, group, *(getattr(model, name) for name in (*order, "id")))
@@ -1552,6 +1560,7 @@ def committee_tables(db: Session, group: Group) -> ModuleTables:
         *_document_and_signature_tables(rows, names, files),
         *_bylaw_tables(rows, names),
         *_election_tables(rows, names),
+        *letter_tables(rows, names, files),
     ]
     order = {schema.name: index for index, schema in enumerate(TABLE_SCHEMAS)}
     tables.sort(key=lambda table: order[table.name])

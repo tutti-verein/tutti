@@ -20,7 +20,12 @@ from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY, standard_role, sync_standard_roles
 from tutti.models import Group, GroupRole, Role
 from tutti.modules import permission_sections
-from tutti.modules.ausschuss.access import WRITE, RequireApiToChange, RequireToChange
+from tutti.modules.ausschuss.access import (
+    WRITE,
+    RequireAnyApiToChange,
+    RequireApiToChange,
+    RequireToChange,
+)
 
 PAGE = "/g/beispiel/committee"
 API = "/api/v1/g/beispiel/committee"
@@ -231,7 +236,7 @@ def loads_before_the_lock(dependant: Dependant) -> bool:
     :return: ``True`` when it does, or never takes the lock.
     """
     for call in calls_in_order(dependant):
-        if isinstance(call, RequireToChange | RequireApiToChange):
+        if isinstance(call, RequireToChange | RequireApiToChange | RequireAnyApiToChange):
             return False
         if call.__module__.startswith("tutti.modules.ausschuss"):
             return True

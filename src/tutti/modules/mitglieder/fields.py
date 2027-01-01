@@ -39,6 +39,7 @@ from tutti.models import (
     RegisterPerson,
 )
 from tutti.modules.mitglieder.history import PERSON_KIND
+from tutti.modules.mitglieder.own_list_notes import note_field
 from tutti.modules.mitglieder.register import repeated_place
 
 # Longest name and value, number of fields per club, and options per choice field
@@ -348,6 +349,7 @@ def delete_field(db: Session, field: RegisterField) -> int:
     :return: How many values went with it.
     """
     removed = usage_counts(db, [field.id]).get(field.id, 0)
+    note_field(db, field)
     db.delete(field)
     db.flush()
     return removed

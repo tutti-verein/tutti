@@ -47,6 +47,7 @@ from tutti.modules.organisation.history import (
 from tutti.modules.organisation.mine import MINE_PATH, personal_tiles
 from tutti.modules.organisation.module_links import RESERVATION_SOURCE
 from tutti.modules.organisation.personal import HOME_BLOCKS, PERSONAL_TASKS, TASK_TARGET
+from tutti.modules.organisation.recorded import RECORDED, RECORDED_KINDS
 from tutti.modules.organisation.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -265,7 +266,9 @@ MODULE = ModuleSpec(
         REQUEST_HISTORY_KIND,
         CASH_HISTORY_KIND,
         DRINKS_HISTORY_KIND,
+        *RECORDED_KINDS,
     ),
+    recorded=RECORDED,
     # Closed cash registers become proposals in the bookkeeping (#698)
     accounting_sources=ACCOUNTING_SOURCES,
     # Places and names of people without an account in the project forms (#443)

@@ -8,6 +8,7 @@
 {% from "_link.html" import link_section with context %}
 {% from "_purchase.html" import purchase_section with context %}
 {% from "scores/_web_link.html" import web_link %}
+{% from "part_requests/_dialog.html" import request_dialog, part_select with context %}
 {% block content %}
 {% set piece = score_set.piece %}
 {{ back_link("/g/" ~ ctx.group.slug ~ "/scores", _("Notensätze")) }}
@@ -16,6 +17,7 @@
     <h1>{{ piece.title }}</h1>
     <p>{{ piece.composer or "" }}{% if piece.arranger %} · {{ _("Arr. %(name)s", name=piece.arranger) }}{% endif %}</p>
     {% if loan %}<p>{{ loan_badge(loan, show_name=can_lend) }}</p>{% endif %}
+    {% if requested %}<p><a class="nw-badge nw-badge-warn" href="/g/{{ ctx.group.slug }}/part-requests/mine"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Papiernoten angefragt") }}</a></p>{% endif %}
   </div>
   {% if ctx.can("noten.schreiben") %}
   <div class="nw-actions">
@@ -27,6 +29,7 @@
         {% if module_enabled(ctx.group, "import") %}
         <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/admin/imports?target={{ score_set.id }}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>{{ _("Stimmen importieren") }}</a>
         {% endif %}
+        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#part-request-modal"><i class="bi bi-printer" aria-hidden="true"></i>{{ _("Fehlende Noten eintragen") }}</button>
         {% if can_lend and not loan %}
         <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ score_set.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>{{ pgettext("Noten", "Ausleihen") }}</a>
         {% endif %}
@@ -38,6 +41,10 @@
     </div>
     {# The main button comes last, i.e. on the right (#644) #}
     <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+  </div>
+  {% elif ctx.is_member %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#part-request-modal"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Papiernoten anfragen") }}</button>
   </div>
   {% endif %}
 </div>
@@ -147,6 +154,15 @@
 </div>
 {% endif %}
 </div>
+
+{# Printed part for a musician (#1467): the Notenwart names the musician, a member asks for themselves #}
+{% if ctx.can("noten.schreiben") or ctx.is_member %}
+{% set for_others = ctx.can("noten.schreiben") %}
+{% call request_dialog(ctx, request_reasons, for_others, "scores", score_set.id) %}
+<input type="hidden" name="score_set" value="{{ score_set.id }}">
+{{ part_select(request_options, _("Wie im Profil") if for_others or request_parts else _("Weiß ich nicht")) }}
+{% endcall %}
+{% endif %}
 {% endblock %}
 {% block scripts %}
 {# Filter and section folding of a big lineup (#904) #}

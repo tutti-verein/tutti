@@ -73,6 +73,8 @@ KEYS = {
 }
 # What a model needs besides its required fields for a request that is right
 ALSO_NEEDS: dict[str, dict[str, Any]] = NEEDS | {
+    "PartRequestsIn": {"person_name": "Erna Beispiel"},
+    "PartRequestItemIn": {"title": "Abendmarsch"},
     "AccountBooksIn": {"group": "{slug}"},
     "AccountCreateIn": {"owner_email": "{email}"},
     "ApplyToTemplateInput": {"template_id": "{template_id}", "title": "Halle fragen"},

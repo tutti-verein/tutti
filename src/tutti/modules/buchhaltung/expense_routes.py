@@ -39,6 +39,7 @@ from tutti.modules.buchhaltung.access import (
     ClaimDecisionAccess,
     ClaimsAccess,
     SecondApprovalAccess,
+    SheetAccess,
     book_group_ids,
     books_scope,
 )
@@ -52,6 +53,7 @@ from tutti.modules.buchhaltung.expense_answers import (
     send_receipt,
     visible_states,
 )
+from tutti.modules.buchhaltung.expense_sheet_pdf import send_expense_sheet
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND
 from tutti.modules.buchhaltung.history import expense_history_kind
 from tutti.modules.buchhaltung.ledgers import ledger_accounts, proposal_accounts
@@ -139,6 +141,18 @@ def expenses_page(
         today=today(),
         last_day=today() + timedelta(days=expense_payments.MAX_DAYS_AHEAD),
     )
+
+
+@router.get("/expense-sheet.pdf", response_class=Response)
+def expense_sheet(request: Request, ctx: SheetAccess, db: DbSession) -> Response:
+    """Draws the blank sheet for expenses on paper (#1429).
+
+    :param request: Current request.
+    :param ctx: Group context; whoever hands in expenses or sees those of the club.
+    :param db: Database session of the request.
+    :return: The PDF, shown in the browser.
+    """
+    return send_expense_sheet(request, ctx, db)
 
 
 def _form_page(

@@ -103,6 +103,7 @@ HISTORIC = {
     ("PersonHonourIn", "awarded_on"),
     ("PersonHonourPatch", "awarded_on"),
     ("HonourAwardIn", "awarded_on"),
+    ("HonoraryStatusIn", "on"),
     # Old minutes with their elections, and offices since the club was founded
     ("CommitteeMeetingInput", "day"),
     ("CommitteeMeetingInput", "published_on"),

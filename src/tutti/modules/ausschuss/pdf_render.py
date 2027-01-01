@@ -194,7 +194,7 @@ class Content:
     :param document: The minutes as ``minutes.minutes`` returns them.
     :param sheet: Head and footer.
     :param options: Layout choices.
-    :param invited: Names of the line-up for the invitation of an agenda.
+    :param invited: Names of the attendance list for the invitation of an agenda.
     :param signatures: The valid signatures of minutes in ``signing`` or ``final`` (#756).
     """
 

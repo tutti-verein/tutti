@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.filestore import FileStore
-from tutti.i18n import _, babel_locale, format_day
+from tutti.i18n import _, babel_locale, format_day, weekday_day
 from tutti.labels.render import FONT_NAMES, PT_PER_MM, measuring_font, wrap_all
 from tutti.models import Group, PlanningAttachment, PlanningProject, ShiftDayKind
 from tutti.modules.organisation.documents import file_key
@@ -102,16 +102,6 @@ class NoteSheet:
         :return: RGB.
         """
         return self.design.color if self.design.color != BLACK else (0.25, 0.25, 0.25)
-
-
-def weekday_day(day: object) -> str:
-    """Writes a day with its weekday, e.g. "Samstag, 04.07.2027".
-
-    :param day: The day.
-    :return: The text.
-    """
-    weekday = format_date(day, "EEEE", locale=babel_locale())  # type: ignore[arg-type]
-    return f"{weekday}, {format_day(day)}"  # type: ignore[arg-type]
 
 
 class Writer:

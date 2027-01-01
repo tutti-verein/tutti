@@ -51,6 +51,7 @@ from tutti.models import (
 )
 from tutti.modules.buchhaltung import expenses
 from tutti.modules.buchhaltung.access import books_scope
+from tutti.modules.buchhaltung.documents import waiting_ids
 from tutti.modules.buchhaltung.events import (
     COST_CENTER,
     DOCUMENT,
@@ -167,6 +168,12 @@ class SyncDocumentOut(_Stored):
     document_date: date | None
     amount: Decimal | None
     issuer: OptionalText
+    waiting: bool = Field(
+        default=False,
+        description="Whether it still waits for an entry, as `unlinked` of "
+        "`GET /accounting/documents` lists it: no entry, proposal, imported statement or donation "
+        "names it",
+    )
     created_at: datetime
     updated_at: datetime
 
@@ -340,15 +347,17 @@ def _year_out(row: AccountingFiscalYear) -> SyncFiscalYearOut:
     )
 
 
-def _document_out(row: AccountingDocument) -> SyncDocumentOut:
+def _document_out(row: AccountingDocument, waiting: bool) -> SyncDocumentOut:
     """Converts a receipt.
 
     Banks name the file of a statement after the account number, so it gets a neutral name.
 
     :param row: The receipt.
+    :param waiting: Whether it waits for an entry.
     :return: What the app keeps of it.
     """
     out = SyncDocumentOut.model_validate(row)
+    out.waiting = waiting
     if row.kind == AccountingDocumentKind.BANK_STATEMENT:
         out.filename = f"Kontoauszug{PurePath(row.filename).suffix}"
     return out
@@ -370,14 +379,13 @@ LOADED: dict[str, tuple] = {
 }
 
 
-# List of the answer and converter by kind
+# List of the answer and converter by kind, receipts have ``_documents_out``
 OUT: dict[str, tuple[str, Callable[[Any], BaseModel]]] = {
     FISCAL_YEAR: ("fiscal_years", _year_out),
     LEDGER_GROUP: ("ledger_groups", SyncLedgerGroupOut.model_validate),
     LEDGER_ACCOUNT: ("ledger_accounts", SyncLedgerAccountOut.model_validate),
     MONEY_ACCOUNT: ("money_accounts", SyncMoneyAccountOut.model_validate),
     COST_CENTER: ("cost_centers", SyncCostCenterOut.model_validate),
-    DOCUMENT: ("documents", _document_out),
     ENTRY: ("entries", SyncEntryOut.model_validate),
     PROPOSAL: ("proposals", SyncProposalOut.model_validate),
     EXPENSE: ("expenses", SyncExpenseOut.model_validate),
@@ -426,6 +434,17 @@ def _load(db: Session, scope: Scope, page: ChangePage, kind: str) -> list[Any]:
     return [found[object_id] for object_id in ids if object_id in found]
 
 
+def _documents_out(db: Session, rows: list[AccountingDocument]) -> list[SyncDocumentOut]:
+    """Converts the receipts of a page with one query for all of them.
+
+    :param db: Database session.
+    :param rows: The receipts.
+    :return: What the app keeps of them, in the same order.
+    """
+    waiting = waiting_ids(db, [row.id for row in rows])
+    return [_document_out(row, row.id in waiting) for row in rows]
+
+
 @router.get("")
 def list_accounting_changes(
     ctx: ApiGroupAccess, db: DbSession, since: Since = None, limit: Limit = DEFAULT_LIMIT
@@ -446,6 +465,7 @@ def list_accounting_changes(
         name: [convert(row) for row in _load(db, scope, page, kind)]
         for kind, (name, convert) in OUT.items()
     }
+    lists["documents"] = _documents_out(db, _load(db, scope, page, DOCUMENT))
     return AccountingSyncOut(
         cursor=page.cursor.encode(),
         has_more=page.has_more,

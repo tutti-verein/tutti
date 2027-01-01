@@ -16,16 +16,24 @@ the account). A person holds an honour once. Every change writes an event to the
 person: the honour and the state, never more.
 
 **Falling due** (``due_honours``): for a year ``X`` the day of reckoning is 31 December of ``X``.
-A person reaches an honour when the days of the basis up to that day make ``years`` full calendar
-years: at least as many days as lie between 31 December of ``X - years`` and the day of reckoning
-(``full_years``), so joining on 1 January 2017 gives 10 years at the end of 2026. Dividing by
-365.25 would miss that by a day. The basis counts
+A person reaches an honour when the time of the basis up to that day makes ``years`` full calendar
+years, so joining on 1 January 2017 gives 10 years at the end of 2026. Dividing by 365.25 would
+miss that by a day. Every period without a gap counts its own calendar years; the days left over
+from several of them are added and make a further year when they are at least as many as the last
+years before the day of reckoning had (``_reckoned``). The basis counts
 
 * ``active_years``: the status periods flagged ``counts_for_honours`` (#712),
 * ``member_years``: all status periods of a member, the flag does not matter,
-* ``function_years``: the periods of the chosen function, of any function without a choice,
+* ``function_years``: the periods of the chosen functions, of any function without a choice.
+  Several functions count together (#1454): held one after the other they add up, held at the same
+  time they count once,
 * ``supporting_years`` (#1404): the periods of a supporting member by the meaning of the status,
   and those of an honorary member as far as the person was not active at the same time,
+* ``conditions`` (#1441): all years of membership like ``member_years``, and beside them the years
+  in the functions chosen for the honour. The honour has up to ``MAX_CONDITIONS`` conditions of
+  years of membership and, if wanted, years in office, and one of them is enough. Offices held at
+  the same time count once. Offices in a former club look like the own ones, so ``own_club_only``
+  does not touch them,
 * ``total_years`` (#1404): the active years and the supporting years together, for somebody with
   at least ``min_active_years`` active ones. What counts as supporting is never an active year
   here, whatever its flag says.
@@ -35,11 +43,24 @@ Overlaps count once and a gap counts not at all (``active_years.years_of``). The
 do not count for the years of membership. Only people who are still in the club on the day
 or who left in that year are listed, never a person with the status "Verstorben" by then. An
 honour already awarded or planned for the person is not listed again, and a step is not listed
-when a higher one of the same series (same issuer, basis and function) was awarded. An honour with
-``max_years_after_end`` is only listed while the last counted day lies at most so many years before
-the day of reckoning. Nobody who wants no further honours (``no_honours``, #1410) is listed,
-whatever their status is; what was awarded or planned for them stays, and entering an honour by
-hand works.
+when a higher one of the same series (same issuer, basis and choice of functions) was awarded. An
+honour with ``max_years_after_end`` is only listed while the last counted day lies at most so many
+years before the day of reckoning. Nobody who wants no further honours (``no_honours``, #1410) is
+listed, whatever their status is; what was awarded or planned for them stays, and entering an
+honour by hand works.
+
+A status can stand for the time in another club of the association (``RegisterValue.other_club``,
+#1440). It counts like any other, but an honour with ``own_club_only`` leaves it out: the years, the
+active ones a rule asks for and whether the person is still in the club go by the own club alone.
+Two settings of the club (``honour_settings.py``) take more out of the list: an awarded active
+honour can stand for the supporting steps of its issuer up to the same years, and honorary members
+can be done with the honours of the club (#1442) as soon as the status is entered, even if it
+starts later. What is planned stays, ``DueResult.settled`` names it.
+
+An honour with ``grants_honorary`` is the honorary membership itself (#1441). It is suggested only
+to members of the club on the day of reckoning who never were honorary members, and it is no step
+of a series: it neither replaces the other honours nor do they replace it. The status is entered by
+hand after the resolution (``honorary.py``).
 
 The last two bases are for people who are supporting or honorary members and not active on the day
 of reckoning (or on their last day, when they left in that year). Of each of the two series only the
@@ -60,9 +81,9 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 from fastapi import Request
 from fastapi.responses import Response
@@ -80,7 +101,7 @@ from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import file_store
 from tutti.groups.account_lock import stay_in_account
 from tutti.history.service import record_event
-from tutti.i18n import _, format_day, format_number
+from tutti.i18n import _, format_day, format_number, ngettext
 from tutti.models import (
     AttachmentKind,
     ConsentKind,
@@ -90,6 +111,8 @@ from tutti.models import (
     QuotaMetric,
     RegisterFunctionPeriod,
     RegisterHonour,
+    RegisterHonourCondition,
+    RegisterHonourOffice,
     RegisterPerson,
     RegisterPersonHonour,
     RegisterStatusPeriod,
@@ -102,7 +125,8 @@ from tutti.modules.mitglieder.active_years import ActiveYears, yearly_day, years
 from tutti.modules.mitglieder.consents import granted_ids
 from tutti.modules.mitglieder.events import lock_people
 from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.register import LEFT, OUTSIDE, repeated_place
+from tutti.modules.mitglieder.honour_settings import HonourSettings, honour_settings
+from tutti.modules.mitglieder.register import LEFT, OUTSIDE, meaning_not_in, repeated_place
 from tutti.quotas.usage import book, ensure_room
 from tutti.table_file import to_csv
 from tutti.topic_requests.kinds import TopicReference, TopicRequest, TopicTarget
@@ -113,9 +137,22 @@ MAX_OCCASION = 200
 MAX_REMARK = 255
 MAX_HONOURS = 200
 MAX_YEARS = 100
+# Conditions of one honour, one of them is enough (#1441)
+MAX_CONDITIONS = 5
 # The statuses of somebody who supports the club, and the bases that are only for them (#1404)
 SUPPORTING = (StatusMeaning.SUPPORTING, StatusMeaning.HONORARY)
 SUPPORTER_BASES = (HonourBasis.SUPPORTING_YEARS, HonourBasis.TOTAL_YEARS)
+# The bases that go by statuses, only they can leave out the time in another club (#1440)
+STATUS_BASES = (
+    HonourBasis.ACTIVE_YEARS,
+    HonourBasis.MEMBER_YEARS,
+    HonourBasis.CONDITIONS,
+    *SUPPORTER_BASES,
+)
+# The bases without one number of years and without a limit after the end of the time
+WITHOUT_YEARS = (HonourBasis.NONE, HonourBasis.CONDITIONS)
+# Rules that count the time in chosen functions
+OFFICE_BASES = (HonourBasis.FUNCTION_YEARS, HonourBasis.CONDITIONS)
 # Years a planned honour may lie in
 FIRST_YEAR = 1900
 LAST_YEAR = 2200
@@ -157,17 +194,80 @@ class RegisterHonourError(ValueError):
 
 
 @dataclass(frozen=True)
+class Condition:
+    """One condition of an honour with the basis ``conditions`` (#1441).
+
+    :param member_years: Years of membership it asks for.
+    :param office_years: Years in the chosen functions it asks for, 0 for none.
+    """
+
+    member_years: int
+    office_years: int = 0
+
+    @property
+    def text(self) -> str:
+        """Writes the condition for people to read.
+
+        :return: ``40 Mitgliedsjahre und 10 Amtsjahre``, without the second part when it is 0.
+        """
+        member = ngettext(
+            "%(count)d Mitgliedsjahr", "%(count)d Mitgliedsjahre", self.member_years
+        ) % {"count": self.member_years}
+        if not self.office_years:
+            return member
+        office = ngettext("%(count)d Amtsjahr", "%(count)d Amtsjahre", self.office_years) % {
+            "count": self.office_years
+        }
+        return _("%(member)s und %(office)s") % {"member": member, "office": office}
+
+
+def conditions_of(honour: RegisterHonour) -> tuple[Condition, ...]:
+    """Gives the conditions of an honour in their order.
+
+    :param honour: The catalogue entry.
+    :return: The conditions, empty for another basis.
+    """
+    return tuple(Condition(c.member_years, c.office_years) for c in honour.conditions)
+
+
+def chosen_functions(honour: RegisterHonour) -> frozenset[uuid.UUID]:
+    """Gives the functions whose time an honour counts.
+
+    A ``function_years`` rule keeps a single function in ``function_value_id`` and several ones in
+    ``offices`` (``_stored_choice``), so everything that counts or compares asks here.
+
+    :param honour: A catalogue entry.
+    :return: Ids of the functions; none for a ``function_years`` rule that counts every function.
+    """
+    chosen = {office.value_id for office in honour.offices}
+    if honour.function_value_id is not None:
+        chosen.add(honour.function_value_id)
+    return frozenset(chosen)
+
+
+@dataclass(frozen=True)
 class HonourRow:
     """A catalogue entry with its use, as the setup page and the API list it.
 
     :param honour: The catalogue entry.
     :param usage: Number of people who hold it (planned or awarded).
-    :param function_name: Name of the function of a ``function_years`` rule, empty otherwise.
+    :param function_name: Name of the function of a ``function_years`` rule with exactly one, empty
+        otherwise.
+    :param offices: Id and name of the functions the rule counts (``chosen_functions``), by name.
     """
 
     honour: RegisterHonour
     usage: int
     function_name: str
+    offices: tuple[tuple[uuid.UUID, str], ...] = ()
+
+    @property
+    def condition_texts(self) -> list[str]:
+        """Writes the conditions of the honour for the setup page.
+
+        :return: One text per condition, empty for another basis.
+        """
+        return [condition.text for condition in conditions_of(self.honour)]
 
 
 @dataclass(frozen=True)
@@ -185,12 +285,18 @@ class DueEntry:
     :param person: The person.
     :param honour: The honour.
     :param total_days: Days the basis counts up to the day of reckoning.
-    :param years: Full calendar years (``full_years``).
+    :param years: Full calendar years (``_reckoned``).
     :param since: First day the basis counts, ``None`` when nothing counts (a planned honour).
     :param joined: First day of any status that counts as membership, the "Eintritt".
     :param cutoff: The day of reckoning, 31 December of the year.
     :param incomplete: Whether a period of the basis has no start day (#722), so the person has more
         time than the numbers say.
+    :param condition: The first condition the person meets, ``None`` for another basis or a planned
+        honour whose conditions the person does not meet.
+    :param office: The time in the functions of an honour with conditions, ``None`` when it chose
+        none.
+    :param counted: What the basis counted; ``total_days`` alone when left out.
+    :param functions: Names of the functions the years come from, only for ``function_years``.
     """
 
     person: RegisterPerson
@@ -201,6 +307,10 @@ class DueEntry:
     joined: date | None
     cutoff: date
     incomplete: bool
+    condition: Condition | None = None
+    office: ActiveYears | None = None
+    counted: ActiveYears | None = None
+    functions: tuple[str, ...] = ()
 
     @property
     def years_text(self) -> str:
@@ -209,16 +319,37 @@ class DueEntry:
         :return: ``12,5`` (``12.5`` in English), with "mind." in front when a period without a
             start day is missing.
         """
-        years = format_number(self.years_display, 1)
-        return _("mind. %(years)s") % {"years": years} if self.incomplete else years
+        return _at_least(self.years_display, self.incomplete)
+
+    @property
+    def office_display(self) -> float | None:
+        """Gives the years in the chosen functions with one decimal, like ``years_display``.
+
+        :return: The years, ``None`` without chosen functions.
+        """
+        return None if self.office is None else _tenths(self.office, self.cutoff)
+
+    @property
+    def unknown_start(self) -> bool:
+        """Tells whether any counted period has no start day, of the membership or of an office.
+
+        :return: ``True`` when one of the numbers is too low.
+        """
+        return self.incomplete or (self.office is not None and self.office.incomplete)
 
     @property
     def counted_text(self) -> str:
         """Writes the counted time with its unit, for the list and the topic.
 
-        :return: ``12,5 Jahre``, or ``12,5 fördernde Jahre`` where the time since the "Eintritt" is
-            another one.
+        :return: ``12,5 Jahre``, ``12,5 fördernde Jahre`` where the time since the "Eintritt" is
+            another one, or ``41,0 Mitgliedsjahre, 12,3 Amtsjahre`` for an honour with conditions.
         """
+        if self.honour.basis == HonourBasis.CONDITIONS:
+            text = _("%(years)s Mitgliedsjahre") % {"years": self.years_text}
+            if self.office is None or self.office_display is None:
+                return text
+            years = _at_least(self.office_display, self.office.incomplete)
+            return f"{text}, {_('%(years)s Amtsjahre') % {'years': years}}"
         if self.honour.basis == HonourBasis.SUPPORTING_YEARS:
             return _("%(years)s fördernde Jahre") % {"years": self.years_text}
         return _("%(years)s Jahre") % {"years": self.years_text}
@@ -232,9 +363,7 @@ class DueEntry:
 
         :return: ``years`` and the tenths of the year that runs.
         """
-        done = _year_span(self.cutoff, self.years)
-        step = _year_span(self.cutoff, self.years + 1) - done
-        return self.years + (self.total_days - done) * 10 // step / 10
+        return _tenths(self.counted or ActiveYears(self.since, self.total_days), self.cutoff)
 
 
 @dataclass(frozen=True)
@@ -246,12 +375,16 @@ class DueResult:
     :param due: People reaching an honour that is neither awarded nor planned, by honour order and
         name.
     :param planned: Honours planned for the year, by honour order and name.
+    :param settled: Ids of the planned entries of people who are honorary members by now and, as
+        the club set it, get no further honours of the club (#1442); never the honorary membership
+        itself.
     """
 
     year: int
     cutoff: date
     due: list[DueEntry]
     planned: list[HonourEntry]
+    settled: frozenset[uuid.UUID] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -302,6 +435,43 @@ def full_years(total_days: int, cutoff: date) -> int:
     return years
 
 
+def _reckoned(counted: ActiveYears, cutoff: date) -> int:
+    """Gives the full calendar years of a counted time.
+
+    :param counted: The time, breaks taken out.
+    :param cutoff: 31 December of the year asked for.
+    :return: The years completed within the single periods and those their remaining days make up
+        together. An office from 1997 to 2011 is 15 years, however the leap days lie since.
+    """
+    rest = counted.total_days if counted.rest_days is None else counted.rest_days
+    return counted.whole_years + full_years(rest, cutoff)
+
+
+def _tenths(counted: ActiveYears, cutoff: date) -> float:
+    """Turns a counted time into years with one decimal, cut and never rounded up.
+
+    :param counted: The time, breaks taken out.
+    :param cutoff: 31 December of the year asked for.
+    :return: The full calendar years and the tenths of the one that runs.
+    """
+    rest = counted.total_days if counted.rest_days is None else counted.rest_days
+    years = full_years(rest, cutoff)
+    done = _year_span(cutoff, years)
+    step = _year_span(cutoff, years + 1) - done
+    return counted.whole_years + years + (rest - done) * 10 // step / 10
+
+
+def _at_least(years: float, incomplete: bool) -> str:
+    """Writes a number of years, marked when the real one is higher.
+
+    :param years: The years with one decimal.
+    :param incomplete: Whether a period without a start day is missing.
+    :return: ``12,5`` or ``mind. 12,5``.
+    """
+    text = format_number(years, 1)
+    return _("mind. %(years)s") % {"years": text} if incomplete else text
+
+
 # ---- catalogue ----------------------------------------------------------------------------
 
 
@@ -338,7 +508,7 @@ def list_honours(
         query = query.where(RegisterHonour.archived.is_(False))
     honours = list(db.scalars(query.order_by(RegisterHonour.position, RegisterHonour.name)))
     used = usage_counts(db, [h.id for h in honours])
-    function_ids = {h.function_value_id for h in honours if h.function_value_id}
+    function_ids = {value_id for h in honours for value_id in chosen_functions(h)}
     names = (
         dict(
             db.execute(
@@ -350,7 +520,20 @@ def list_honours(
         if function_ids
         else {}
     )
-    return [HonourRow(h, used.get(h.id, 0), names.get(h.function_value_id, "")) for h in honours]
+    return [
+        HonourRow(
+            h,
+            used.get(h.id, 0),
+            names.get(h.function_value_id, ""),
+            tuple(
+                sorted(
+                    ((value_id, names[value_id]) for value_id in chosen_functions(h)),
+                    key=lambda office: office[1].casefold(),
+                )
+            ),
+        )
+        for h in honours
+    ]
 
 
 def find_honour(db: Session, account_id: uuid.UUID, honour_id: uuid.UUID) -> RegisterHonour:
@@ -403,6 +586,9 @@ def _check_rule(
     function_value_id: uuid.UUID | None,
     min_active_years: int,
     max_years_after_end: int | None,
+    own_club_only: bool,
+    conditions: Sequence[Condition],
+    office_value_ids: Sequence[uuid.UUID],
 ) -> None:
     """Checks the rule of an honour: every part only with the basis it belongs to.
 
@@ -410,9 +596,13 @@ def _check_rule(
     :param account_id: The club.
     :param basis: What the years count.
     :param years: The years, ``None`` without a rule.
-    :param function_value_id: The function of a ``function_years`` rule.
+    :param function_value_id: The only function of a ``function_years`` rule.
     :param min_active_years: Active years a ``total_years`` rule asks for, 0 for none.
     :param max_years_after_end: Limit after the end of the counted time, ``None`` for none.
+    :param own_club_only: Whether the time in another club is left out.
+    :param conditions: The conditions of a ``conditions`` rule.
+    :param office_value_ids: The functions whose years count, for a ``function_years`` rule or for
+        the years in office of the conditions.
     :raises RegisterHonourError: 422 for years without a rule or a rule without years, a number
         out of range, a function that is no function of the club, or a part of the rule that goes
         with another basis.
@@ -420,6 +610,11 @@ def _check_rule(
     if basis == HonourBasis.NONE:
         if years is not None:
             raise RegisterHonourError(_("Ohne Regel gibt es keine Jahre."), 422, "years")
+    elif basis == HonourBasis.CONDITIONS:
+        if years is not None:
+            raise RegisterHonourError(
+                _("Die Jahre stehen bei den einzelnen Voraussetzungen."), 422, "years"
+            )
     elif years is None or not 1 <= years <= MAX_YEARS:
         raise RegisterHonourError(
             _("Die Jahre müssen zwischen 1 und %(max)d liegen.") % {"max": MAX_YEARS},
@@ -444,12 +639,28 @@ def _check_rule(
             raise RegisterHonourError(
                 _("Ohne Regel gibt es keine Frist."), 422, "max_years_after_end"
             )
+        if basis == HonourBasis.CONDITIONS:
+            raise RegisterHonourError(
+                _("Bei mehreren Voraussetzungen gibt es keine Frist."), 422, "max_years_after_end"
+            )
         if not 1 <= max_years_after_end <= MAX_YEARS:
             raise RegisterHonourError(
                 _("Die Frist muss zwischen 1 und %(max)d Jahren liegen.") % {"max": MAX_YEARS},
                 422,
                 "max_years_after_end",
             )
+    if own_club_only and basis not in STATUS_BASES:
+        raise RegisterHonourError(
+            _("„Nur Zeit im eigenen Verein“ geht nur bei aktiven, fördernden und Mitgliedsjahren."),
+            422,
+            "own_club_only",
+        )
+    _check_conditions(basis, conditions)
+    _check_offices(db, account_id, basis, office_value_ids)
+    if not office_value_ids and any(condition.office_years for condition in conditions):
+        raise RegisterHonourError(
+            _("Wähle aus, welche Funktionen als Amtsjahre zählen."), 422, "office_value_ids"
+        )
     if function_value_id is None:
         return
     if basis != HonourBasis.FUNCTION_YEARS:
@@ -459,6 +670,147 @@ def _check_rule(
     value = db.get(RegisterValue, function_value_id)
     if value is None or value.account_id != account_id or value.kind != ValueKind.FUNCTION:
         raise RegisterHonourError(_("Diese Funktion gibt es nicht."), 422, "function_value_id")
+    if office_value_ids and set(office_value_ids) != {function_value_id}:
+        raise RegisterHonourError(
+            _("Die einzelne Funktion passt nicht zur Auswahl der Funktionen."),
+            422,
+            "function_value_id",
+        )
+
+
+def _check_conditions(basis: HonourBasis, conditions: Sequence[Condition]) -> None:
+    """Checks the conditions of an honour (#1441).
+
+    :param basis: What the years count.
+    :param conditions: The conditions.
+    :raises RegisterHonourError: 422 for conditions with another basis, none or too many of them
+        and a number out of range.
+    """
+    if basis != HonourBasis.CONDITIONS:
+        if conditions:
+            raise RegisterHonourError(
+                _("Das gibt es nur bei „Eine von mehreren Voraussetzungen“."), 422, "conditions"
+            )
+        return
+    if not 1 <= len(conditions) <= MAX_CONDITIONS:
+        raise RegisterHonourError(
+            _("Trage 1 bis %(max)d Voraussetzungen ein.") % {"max": MAX_CONDITIONS},
+            422,
+            "conditions",
+        )
+    for place, condition in enumerate(conditions):
+        if not 1 <= condition.member_years <= MAX_YEARS:
+            raise RegisterHonourError(
+                _("Die Mitgliedsjahre müssen zwischen 1 und %(max)d liegen.") % {"max": MAX_YEARS},
+                422,
+                f"conditions.{place}.member_years",
+            )
+        if not 0 <= condition.office_years <= MAX_YEARS:
+            raise RegisterHonourError(
+                _("Die Amtsjahre müssen zwischen 0 und %(max)d liegen.") % {"max": MAX_YEARS},
+                422,
+                f"conditions.{place}.office_years",
+            )
+
+
+def _check_offices(
+    db: Session,
+    account_id: uuid.UUID,
+    basis: HonourBasis,
+    office_value_ids: Sequence[uuid.UUID],
+) -> None:
+    """Checks the chosen functions of an honour (#1441, #1454).
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param basis: What the years count.
+    :param office_value_ids: The chosen functions.
+    :raises RegisterHonourError: 422 for functions with another basis and for a function that is
+        none of the club or named twice.
+    """
+    if not office_value_ids:
+        return
+    if basis not in OFFICE_BASES:
+        raise RegisterHonourError(
+            _(
+                "Funktionen gibt es nur bei Funktionsjahren und bei „Eine von mehreren "
+                "Voraussetzungen“."
+            ),
+            422,
+            "office_value_ids",
+        )
+    if (repeated := repeated_place(office_value_ids)) is not None:
+        raise RegisterHonourError(
+            _("Eine Funktion steht doppelt in der Auswahl."), 422, f"office_value_ids.{repeated}"
+        )
+    known = set(
+        db.scalars(
+            select(RegisterValue.id).where(
+                RegisterValue.account_id == account_id,
+                RegisterValue.kind == ValueKind.FUNCTION,
+                RegisterValue.id.in_(office_value_ids),
+            )
+        )
+    )
+    for place, value_id in enumerate(office_value_ids):
+        if value_id not in known:
+            raise RegisterHonourError(
+                _("Diese Funktion gibt es nicht."), 422, f"office_value_ids.{place}"
+            )
+
+
+def _stored_choice(
+    basis: HonourBasis,
+    function_value_id: uuid.UUID | None,
+    office_value_ids: Sequence[uuid.UUID],
+) -> tuple[uuid.UUID | None, Sequence[uuid.UUID]]:
+    """Brings the checked choice of functions into the form it is stored in.
+
+    A ``function_years`` rule with one function has it in ``function_value_id``, as before several
+    could be chosen (#1454). So the rules and exports from before mean the same, and a client that
+    only knows this field reads and writes them as ever.
+
+    :param basis: What the years count.
+    :param function_value_id: The only function.
+    :param office_value_ids: The chosen functions.
+    :return: The function for ``function_value_id`` and the ones for ``offices``.
+    """
+    if basis != HonourBasis.FUNCTION_YEARS:
+        return function_value_id, office_value_ids
+    if function_value_id is not None:
+        return function_value_id, ()
+    if len(office_value_ids) == 1:
+        return office_value_ids[0], ()
+    return None, office_value_ids
+
+
+def _set_conditions(
+    honour: RegisterHonour,
+    conditions: Sequence[Condition],
+    office_value_ids: Sequence[uuid.UUID],
+) -> None:
+    """Stores the checked conditions and functions of an honour in place of the old ones.
+
+    :param honour: The honour; the caller flushes.
+    :param conditions: The conditions in their order.
+    :param office_value_ids: The functions for ``offices`` (``_stored_choice``).
+    """
+    if conditions_of(honour) != tuple(conditions):
+        honour.conditions = [
+            RegisterHonourCondition(
+                account_id=honour.account_id,
+                position=position,
+                member_years=condition.member_years,
+                office_years=condition.office_years,
+            )
+            for position, condition in enumerate(conditions)
+        ]
+    stored = {office.value_id: office for office in honour.offices}
+    honour.offices = [
+        stored.get(value_id)
+        or RegisterHonourOffice(account_id=honour.account_id, value_id=value_id)
+        for value_id in office_value_ids
+    ]
 
 
 def create_honour(
@@ -472,6 +824,10 @@ def create_honour(
     function_value_id: uuid.UUID | None = None,
     min_active_years: int = 0,
     max_years_after_end: int | None = None,
+    own_club_only: bool = False,
+    conditions: Sequence[Condition] = (),
+    office_value_ids: Sequence[uuid.UUID] = (),
+    grants_honorary: bool = False,
 ) -> RegisterHonour:
     """Adds an honour at the end of the catalogue.
 
@@ -481,18 +837,34 @@ def create_honour(
     :param issuer: Who awards it.
     :param basis: What the years count.
     :param years: Years to reach, required with a basis and forbidden without.
-    :param function_value_id: Function of a ``function_years`` rule, any function when empty.
+    :param function_value_id: The only function of a ``function_years`` rule. Any function counts
+        when neither it nor ``office_value_ids`` is given.
     :param min_active_years: Active years a ``total_years`` rule asks for.
     :param max_years_after_end: How many years the end of the counted time may lie back, no limit
         when empty.
+    :param own_club_only: Leave out the statuses that stand for another club.
+    :param conditions: Conditions of a ``conditions`` rule, one of them is enough.
+    :param office_value_ids: Functions whose years count for the conditions or together for a
+        ``function_years`` rule.
+    :param grants_honorary: The honour is the honorary membership.
     :return: The new honour.
     :raises RegisterHonourError: 422 for bad input or more than ``MAX_HONOURS`` honours, 409 for a
         taken name.
     """
     cleaned = _clean_name(db, account_id, name, None)
     _check_rule(
-        db, account_id, basis, years, function_value_id, min_active_years, max_years_after_end
+        db,
+        account_id,
+        basis,
+        years,
+        function_value_id,
+        min_active_years,
+        max_years_after_end,
+        own_club_only,
+        conditions,
+        office_value_ids,
     )
+    function_value_id, office_value_ids = _stored_choice(basis, function_value_id, office_value_ids)
     count = db.scalar(
         select(func.count())
         .select_from(RegisterHonour)
@@ -517,8 +889,11 @@ def create_honour(
         function_value_id=function_value_id,
         min_active_years=min_active_years,
         max_years_after_end=max_years_after_end,
+        own_club_only=own_club_only,
+        grants_honorary=grants_honorary,
         position=(last + 1) if last is not None else 0,
     )
+    _set_conditions(honour, conditions, office_value_ids)
     try:
         with db.begin_nested():
             db.add(honour)
@@ -537,8 +912,11 @@ def update_honour(
     :param db: Database session; flushed, not committed.
     :param honour: The honour.
     :param changes: Any of ``name``, ``issuer``, ``basis``, ``years``, ``function_value_id``,
-        ``min_active_years``, ``max_years_after_end`` and ``archived``; keys left out
-        stay. The rule is checked as a whole after the change.
+        ``min_active_years``, ``max_years_after_end``, ``own_club_only``, ``conditions``,
+        ``office_value_ids``, ``grants_honorary`` and ``archived``; keys left out stay. The rule is
+        checked as a whole after the change. For ``function_years`` a new ``function_value_id``
+        or new ``office_value_ids`` replaces the whole choice. An empty ``function_value_id`` alone
+        takes away a single function but leaves a choice of several: there it was empty before.
     :return: The honour.
     :raises RegisterHonourError: 422 for bad input, 409 for a taken name.
     """
@@ -548,23 +926,47 @@ def update_honour(
         honour.issuer = HonourIssuer(changes["issuer"])
     if changes.get("archived") is not None:
         honour.archived = bool(changes["archived"])
+    if changes.get("grants_honorary") is not None:
+        honour.grants_honorary = bool(changes["grants_honorary"])
     basis = HonourBasis(changes["basis"]) if changes.get("basis") is not None else honour.basis
     years = changes.get("years", honour.years)
     function_id = changes.get("function_value_id", honour.function_value_id)
     least = changes.get("min_active_years", honour.min_active_years)
     limit = changes.get("max_years_after_end", honour.max_years_after_end)
+    own = bool(changes.get("own_club_only", honour.own_club_only))
+    conditions = changes.get("conditions", conditions_of(honour))
+    offices = changes.get("office_value_ids", [office.value_id for office in honour.offices])
     # Switching to another basis drops the parts of the old rule that do not go with it
-    if basis == HonourBasis.NONE and "years" not in changes:
+    if basis in WITHOUT_YEARS and "years" not in changes:
         years = None
-    if basis == HonourBasis.NONE and "max_years_after_end" not in changes:
+    if basis in WITHOUT_YEARS and "max_years_after_end" not in changes:
         limit = None
+    if basis != HonourBasis.CONDITIONS and "conditions" not in changes:
+        conditions = ()
+    if basis != honour.basis and "office_value_ids" not in changes:
+        offices = ()
     if basis != HonourBasis.FUNCTION_YEARS and "function_value_id" not in changes:
         function_id = None
+    # One of the two fields of the choice alone replaces the other one
+    if basis == HonourBasis.FUNCTION_YEARS and (
+        ("function_value_id" in changes) != ("office_value_ids" in changes)
+    ):
+        if "office_value_ids" in changes:
+            function_id = None
+        elif function_id is not None:
+            offices = ()
     if basis != HonourBasis.TOTAL_YEARS and "min_active_years" not in changes:
         least = 0
-    _check_rule(db, honour.account_id, basis, years, function_id, least, limit)
+    if basis not in STATUS_BASES and "own_club_only" not in changes:
+        own = False
+    _check_rule(
+        db, honour.account_id, basis, years, function_id, least, limit, own, conditions, offices
+    )
+    function_id, offices = _stored_choice(basis, function_id, offices)
     honour.basis, honour.years, honour.function_value_id = basis, years, function_id
     honour.min_active_years, honour.max_years_after_end = least, limit
+    honour.own_club_only = own
+    _set_conditions(honour, conditions, offices)
     try:
         with db.begin_nested():
             db.flush()
@@ -1121,15 +1523,57 @@ def _without(periods: Iterable[Period], taken: Sequence[Period]) -> list[Period]
     return left
 
 
+class _Status(NamedTuple):
+    """A status period as the rules see it: its days and what its status says."""
+
+    start: date | None
+    end: date | None
+    # The flag ``counts_for_honours`` of the period
+    counts: bool
+    meaning: StatusMeaning | None
+    # The time was spent in another club (``RegisterValue.other_club``)
+    other_club: bool
+
+
+class _Office(NamedTuple):
+    """A period in a function as the rules see it."""
+
+    value_id: uuid.UUID
+    name: str
+    start: date | None
+    end: date | None
+
+
+class _Reached(NamedTuple):
+    """What a person has towards an honour whose rule they meet."""
+
+    counted: ActiveYears
+    # The condition that is met and the time in the chosen functions (#1441)
+    condition: Condition | None = None
+    office: ActiveYears | None = None
+
+
 class _Times:
     """The periods of one person that the rules count, loaded once for a whole account."""
 
     def __init__(self) -> None:
         """Starts without periods."""
-        # (start, end, counts_for_honours, meaning of the status)
-        self.statuses: list[tuple[date | None, date | None, bool, StatusMeaning | None]] = []
-        # (function value id, start, end)
-        self.functions: list[tuple[uuid.UUID, date | None, date | None]] = []
+        self.statuses: list[_Status] = []
+        self.functions: list[_Office] = []
+
+    def of(self, honour: RegisterHonour) -> "_Times":
+        """Gives the periods that matter for an honour.
+
+        :param honour: A catalogue entry.
+        :return: All periods, or those without the time in another club when the honour is only for
+            the own one. Whoever left or died did so for every club.
+        """
+        if not honour.own_club_only or not any(status.other_club for status in self.statuses):
+            return self
+        own = _Times()
+        own.statuses = [s for s in self.statuses if not s.other_club or s.meaning in LEFT]
+        own.functions = self.functions
+        return own
 
     def _active(self) -> list[Period]:
         """Picks the active years of a rule that tells them from supporting ones.
@@ -1137,9 +1581,9 @@ class _Times:
         :return: The periods that count for the honours and are none of a supporting member.
         """
         return [
-            (s, e)
-            for s, e, counts, meaning in self.statuses
-            if counts and meaning not in LEFT + SUPPORTING
+            (status.start, status.end)
+            for status in self.statuses
+            if status.counts and status.meaning not in LEFT + SUPPORTING
         ]
 
     def _supporting(self) -> list[Period]:
@@ -1149,10 +1593,10 @@ class _Times:
             active.
         """
         by_meaning = {
-            wanted: [(s, e) for s, e, _counts, meaning in self.statuses if meaning == wanted]
+            wanted: [(s.start, s.end) for s in self.statuses if s.meaning == wanted]
             for wanted in SUPPORTING
         }
-        playing = [(s, e) for s, e, counts, meaning in self.statuses if _plays(counts, meaning)]
+        playing = [(s.start, s.end) for s in self.statuses if _plays(s.counts, s.meaning)]
         honorary = _without(by_meaning[StatusMeaning.HONORARY], playing)
         return by_meaning[StatusMeaning.SUPPORTING] + honorary
 
@@ -1163,20 +1607,34 @@ class _Times:
         :return: ``(start, end)`` pairs.
         """
         if honour.basis == HonourBasis.ACTIVE_YEARS:
-            return [
-                (s, e) for s, e, counts, meaning in self.statuses if counts and meaning not in LEFT
-            ]
-        if honour.basis in (HonourBasis.MEMBER_YEARS, HonourBasis.NONE):
-            return [(s, e) for s, e, _counts, meaning in self.statuses if meaning not in OUTSIDE]
+            return [(s.start, s.end) for s in self.statuses if s.counts and s.meaning not in LEFT]
+        if honour.basis in (HonourBasis.MEMBER_YEARS, *WITHOUT_YEARS):
+            return [(s.start, s.end) for s in self.statuses if s.meaning not in OUTSIDE]
         if honour.basis == HonourBasis.SUPPORTING_YEARS:
             return self._supporting()
         if honour.basis == HonourBasis.TOTAL_YEARS:
             return self._active() + self._supporting()
-        return [
-            (s, e)
-            for value_id, s, e in self.functions
-            if honour.function_value_id in (None, value_id)
-        ]
+        return [(office.start, office.end) for office in self._offices(honour)]
+
+    def _offices(self, honour: RegisterHonour) -> list[_Office]:
+        """Picks the periods in the functions of a ``function_years`` rule.
+
+        :param honour: A catalogue entry.
+        :return: The periods in the chosen functions, in every function without a choice.
+        """
+        chosen = chosen_functions(honour)
+        return [office for office in self.functions if not chosen or office.value_id in chosen]
+
+    def function_names(self, honour: RegisterHonour) -> tuple[str, ...]:
+        """Names the functions the years of a ``function_years`` rule come from (#1454).
+
+        :param honour: A catalogue entry.
+        :return: Each name once, the function held first in front; none for another basis.
+        """
+        if honour.basis != HonourBasis.FUNCTION_YEARS:
+            return ()
+        held = sorted(self._offices(honour), key=lambda each: (each.start or date.min, each.name))
+        return tuple(dict.fromkeys(office.name for office in held))
 
     def spans(self, honour: RegisterHonour) -> list[tuple[date, date | None]]:
         """Picks the periods an honour counts and whose length is known.
@@ -1195,6 +1653,63 @@ class _Times:
         """
         return any(start is None for start, _end in self._basis(honour))
 
+    def in_office(self, honour: RegisterHonour, cutoff: date) -> ActiveYears | None:
+        """Counts the time in the functions chosen for the conditions of an honour.
+
+        :param honour: A catalogue entry.
+        :param cutoff: The day of reckoning.
+        :return: The time, functions held at once counted once; ``None`` without chosen functions.
+        """
+        chosen = chosen_functions(honour)
+        if honour.basis != HonourBasis.CONDITIONS or not chosen:
+            return None
+        periods = [(each.start, each.end) for each in self.functions if each.value_id in chosen]
+        counted = years_of(((s, e) for s, e in periods if s is not None), cutoff)
+        return replace(counted, incomplete=any(start is None for start, _end in periods))
+
+    def met(self, honour: RegisterHonour, cutoff: date) -> _Reached:
+        """Counts the time towards an honour and finds the condition it is enough for.
+
+        :param honour: A catalogue entry.
+        :param cutoff: The day of reckoning.
+        :return: The counted time, with the first condition that is met and the years in office for
+            an honour with conditions.
+        """
+        counted = years_of(self.spans(honour), cutoff)
+        office = self.in_office(honour, cutoff)
+        member = _reckoned(counted, cutoff)
+        served = _reckoned(office, cutoff) if office else 0
+        condition = next(
+            (
+                each
+                for each in conditions_of(honour)
+                if member >= each.member_years and served >= each.office_years
+            ),
+            None,
+        )
+        return _Reached(counted, condition, office)
+
+    def belongs(self, cutoff: date) -> bool:
+        """Tells whether the person is a member of the own club on the day.
+
+        :param cutoff: The day.
+        :return: ``True`` while a status that is a membership runs.
+        """
+        return any(
+            s.meaning not in OUTSIDE
+            and not s.other_club
+            and (s.start is None or s.start <= cutoff)
+            and (s.end is None or s.end >= cutoff)
+            for s in self.statuses
+        )
+
+    def was_honorary(self) -> bool:
+        """Tells whether the person ever had the status of an honorary member of the own club.
+
+        :return: ``True`` also for one that ended: the club did that on purpose.
+        """
+        return any(s.meaning == StatusMeaning.HONORARY and not s.other_club for s in self.statuses)
+
     def in_club(self, year: int, cutoff: date) -> bool:
         """Tells whether the person is in the club on the day or left in that year.
 
@@ -1204,15 +1719,16 @@ class _Times:
             year; ``False`` for a person who died by the day, whatever else is entered.
         """
         if any(
-            meaning == StatusMeaning.DECEASED and (start is None or start <= cutoff)
-            for start, _e, _c, meaning in self.statuses
+            s.meaning == StatusMeaning.DECEASED and (s.start is None or s.start <= cutoff)
+            for s in self.statuses
         ):
             return False
         return any(
-            meaning not in LEFT
-            and (start is None or start <= cutoff)
-            and (end is None or end.year >= year)
-            for start, end, _counts, meaning in self.statuses
+            s.meaning not in LEFT
+            and not s.other_club
+            and (s.start is None or s.start <= cutoff)
+            and (s.end is None or s.end.year >= year)
+            for s in self.statuses
         )
 
     def supports(self, year: int, cutoff: date) -> bool:
@@ -1224,9 +1740,9 @@ class _Times:
             somebody who left in the year their last day decides.
         """
         inside = [
-            (min(end or cutoff, cutoff), counts, meaning)
-            for start, end, counts, meaning in self.statuses
-            if meaning not in OUTSIDE and (start is None or start <= cutoff)
+            (min(s.end or cutoff, cutoff), s.counts, s.meaning)
+            for s in self.statuses
+            if s.meaning not in OUTSIDE and (s.start is None or s.start <= cutoff)
         ]
         last = max((end for end, _counts, _meaning in inside), default=None)
         if last is None or last.year < year:
@@ -1250,7 +1766,7 @@ class _Times:
             for _start, end in self._basis(honour)
         )
 
-    def reached(self, honour: RegisterHonour, year: int, cutoff: date) -> ActiveYears | None:
+    def reached(self, honour: RegisterHonour, year: int, cutoff: date) -> _Reached | None:
         """Counts the time towards an honour and checks its rule.
 
         :param honour: A catalogue entry with a rule.
@@ -1258,23 +1774,30 @@ class _Times:
         :param cutoff: 31 December of the year.
         :return: The counted time, ``None`` when the person does not reach the honour.
         """
+        if not self.in_club(year, cutoff):
+            return None
         if honour.basis in SUPPORTER_BASES and not self.supports(year, cutoff):
             return None
-        counted = years_of(self.spans(honour), cutoff)
-        if full_years(counted.total_days, cutoff) < (honour.years or 0):
+        # Nobody becomes an honorary member of a club they left, or a second time (#1441)
+        if honour.grants_honorary and (not self.belongs(cutoff) or self.was_honorary()):
+            return None
+        met = self.met(honour, cutoff)
+        if honour.basis == HonourBasis.CONDITIONS:
+            return met if met.condition else None
+        if _reckoned(met.counted, cutoff) < (honour.years or 0):
             return None
         if honour.min_active_years:
             active = years_of(((s, e) for s, e in self._active() if s is not None), cutoff)
-            if full_years(active.total_days, cutoff) < honour.min_active_years:
+            if _reckoned(active, cutoff) < honour.min_active_years:
                 return None
-        return counted if self._recent(honour, cutoff) else None
+        return met if self._recent(honour, cutoff) else None
 
     def joined(self) -> date | None:
-        """Gives the first day of any status that is a membership.
+        """Gives the first day of any status that is a membership in the own club.
 
         :return: The first start, ``None`` without one or when one of them has no start day.
         """
-        starts = [s for s, _e, _c, meaning in self.statuses if meaning not in OUTSIDE]
+        starts = [s.start for s in self.statuses if s.meaning not in OUTSIDE and not s.other_club]
         known = [start for start in starts if start is not None]
         return min(known) if known and len(known) == len(starts) else None
 
@@ -1305,6 +1828,7 @@ def _load_times(db: Session, account_id: uuid.UUID, cutoff: date) -> dict[uuid.U
             RegisterStatusPeriod.valid_to,
             RegisterStatusPeriod.counts_for_honours,
             RegisterValue.meaning,
+            RegisterValue.other_club,
         )
         .join(RegisterPerson, RegisterPerson.id == RegisterStatusPeriod.person_id)
         .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
@@ -1313,24 +1837,26 @@ def _load_times(db: Session, account_id: uuid.UUID, cutoff: date) -> dict[uuid.U
             RegisterStatusPeriod.valid_from.is_(None) | (RegisterStatusPeriod.valid_from <= cutoff),
         )
     )
-    for person_id, start, end, counts, meaning in statuses:
-        times[person_id].statuses.append((start, end, counts, meaning))
+    for person_id, *status in statuses:
+        times[person_id].statuses.append(_Status(*status))
     functions = db.execute(
         select(
             RegisterFunctionPeriod.person_id,
             RegisterFunctionPeriod.value_id,
+            RegisterValue.name,
             RegisterFunctionPeriod.valid_from,
             RegisterFunctionPeriod.valid_to,
         )
         .join(RegisterPerson, RegisterPerson.id == RegisterFunctionPeriod.person_id)
+        .join(RegisterValue, RegisterValue.id == RegisterFunctionPeriod.value_id)
         .where(
             RegisterPerson.account_id == account_id,
             RegisterFunctionPeriod.valid_from.is_(None)
             | (RegisterFunctionPeriod.valid_from <= cutoff),
         )
     )
-    for person_id, value_id, start, end in functions:
-        times[person_id].functions.append((value_id, start, end))
+    for person_id, *office in functions:
+        times[person_id].functions.append(_Office(*office))
     return times
 
 
@@ -1358,26 +1884,69 @@ def _held(
     return held, awarded
 
 
-def _superseded(honour: RegisterHonour, awarded: Iterable[RegisterHonour]) -> bool:
+def honorary_people(db: Session, account_id: uuid.UUID, cutoff: date) -> set[uuid.UUID]:
+    """Finds the honorary members of a club on a day, also those who only become one later.
+
+    The committee has decided once the status is entered, however far its first day is away (#1442).
+
+    :param db: Database session.
+    :param account_id: The club.
+    :param cutoff: The day. Whoever stopped being an honorary member before it is left out while
+        another membership goes on; for somebody who left the club their last day in it decides.
+    :return: Ids of the people. Honorary members of another club are none of this one.
+    """
+    ends: dict[uuid.UUID, list[tuple[date, bool]]] = defaultdict(list)
+    for person_id, end, meaning in db.execute(
+        select(RegisterStatusPeriod.person_id, RegisterStatusPeriod.valid_to, RegisterValue.meaning)
+        .join(RegisterValue, RegisterValue.id == RegisterStatusPeriod.value_id)
+        .where(
+            RegisterValue.account_id == account_id,
+            RegisterValue.other_club.is_(False),
+            meaning_not_in(OUTSIDE),
+        )
+    ):
+        ends[person_id].append((min(end or cutoff, cutoff), meaning == StatusMeaning.HONORARY))
+    return {
+        person_id
+        for person_id, periods in ends.items()
+        if (max(end for end, _honorary in periods), True) in periods
+    }
+
+
+def _superseded(
+    honour: RegisterHonour, awarded: Iterable[RegisterHonour], active_covers: bool = False
+) -> bool:
     """Tells whether a higher step of the same series was awarded.
 
     :param honour: The step in question.
     :param awarded: The honours the person got.
-    :return: ``True`` for an awarded honour of the same issuer, basis and function with more years;
-        for supporting years also for one of the whole membership with at least as many.
+    :param active_covers: Whether an active honour stands for the supporting steps up to its years
+        (``HonourSettings.active_covers_supporting``).
+    :return: ``True`` for an awarded honour of the same issuer, basis and choice of functions with
+        more years; for supporting years also for one of the whole membership with at least as many.
+        The honorary membership is no step of a series, whatever its basis (#1441).
     """
+    if honour.grants_honorary:
+        return False
     years = honour.years or 0
     return any(
         other.issuer == honour.issuer
+        and not other.grants_honorary
         and (
             (
                 other.basis == honour.basis
-                and other.function_value_id == honour.function_value_id
+                and chosen_functions(other) == chosen_functions(honour)
                 and (other.years or 0) > years
             )
             or (
                 honour.basis == HonourBasis.SUPPORTING_YEARS
                 and other.basis == HonourBasis.TOTAL_YEARS
+                and (other.years or 0) >= years
+            )
+            or (
+                active_covers
+                and honour.basis in SUPPORTER_BASES
+                and other.basis == HonourBasis.ACTIVE_YEARS
                 and (other.years or 0) >= years
             )
         )
@@ -1389,34 +1958,42 @@ def _offered(
     reached: Sequence[RegisterHonour],
     held: Collection[uuid.UUID],
     awarded: Collection[RegisterHonour],
+    active_covers: bool = False,
 ) -> set[uuid.UUID]:
     """Picks which of the honours a person reached are worth a line in the list.
 
     :param reached: The honours whose rule the person meets.
     :param held: Ids of the honours the person got or has planned.
     :param awarded: The honours the person got.
+    :param active_covers: As in ``_superseded``.
     :return: Ids of those neither held nor superseded; of the two series for supporting members only
         the highest step, and one series per issuer.
     """
     series: dict[tuple[HonourIssuer, HonourBasis], list[RegisterHonour]] = defaultdict(list)
     for honour in reached:
-        if honour.basis in SUPPORTER_BASES:
+        if honour.basis in SUPPORTER_BASES and not honour.grants_honorary:
             series[honour.issuer, honour.basis].append(honour)
     top = {
         key: [step for step in steps if step.years == max(each.years or 0 for each in steps)]
         for key, steps in series.items()
     }
     got = {honour.id for honour in awarded}
-    wanted = [honour for honour in reached if honour.basis not in SUPPORTER_BASES]
+    wanted = [
+        honour
+        for honour in reached
+        if honour.basis not in SUPPORTER_BASES or honour.grants_honorary
+    ]
     for (issuer, basis), steps in top.items():
         # A step of the whole membership that is due or planned is the honour of the ceremony
         total = top.get((issuer, HonourBasis.TOTAL_YEARS), [])
         if basis == HonourBasis.TOTAL_YEARS or all(
-            step.id in got or _superseded(step, awarded) for step in total
+            step.id in got or _superseded(step, awarded, active_covers) for step in total
         ):
             wanted += steps
     return {
-        honour.id for honour in wanted if honour.id not in held and not _superseded(honour, awarded)
+        honour.id
+        for honour in wanted
+        if honour.id not in held and not _superseded(honour, awarded, active_covers)
     }
 
 
@@ -1435,10 +2012,24 @@ def _entry_order(entry: DueEntry) -> tuple[Any, ...]:
     )
 
 
+def _settles(honour: RegisterHonour, rules: HonourSettings) -> bool:
+    """Tells whether honorary members are done with an honour.
+
+    :param honour: The honour.
+    :param rules: The settings of the club.
+    :return: ``True`` for the honorary membership itself (#1441), and for the honours of the club
+        when it set that (#1442).
+    """
+    return honour.grants_honorary or (
+        rules.honorary_ends_club_honours and honour.issuer == HonourIssuer.CLUB
+    )
+
+
 def due_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]:
     """Finds the people who reach an honour in a year and neither hold nor have it planned.
 
-    Whoever wants no further honours is left out.
+    Whoever wants no further honours is left out, and honorary members for the honorary membership
+    and, when the club set that, for its honours.
 
     :param db: Database session.
     :param account_id: The club.
@@ -1449,12 +2040,15 @@ def due_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]
     honours = [
         row.honour
         for row in list_honours(db, account_id, include_archived=False)
-        if row.honour.basis != HonourBasis.NONE and row.honour.years
+        if row.honour.years or row.honour.conditions
     ]
     if not honours:
         return []
     times = _load_times(db, account_id, cutoff)
     held, awarded = _held(db, account_id)
+    rules = honour_settings(db, account_id)
+    done = {honour.id for honour in honours if _settles(honour, rules)}
+    honorary = honorary_people(db, account_id, cutoff) if done else set()
     unwilling = set(
         db.scalars(
             select(RegisterPerson.id).where(
@@ -1462,26 +2056,23 @@ def due_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]
             )
         )
     )
-    found: list[tuple[RegisterHonour, uuid.UUID, int, date | None, date | None]] = []
+    found: list[tuple[RegisterHonour, uuid.UUID, _Reached]] = []
     for person_id, person_times in times.items():
-        if person_id in unwilling or not person_times.in_club(year, cutoff):
+        if person_id in unwilling:
             continue
-        joined = person_times.joined()
         reached = [
-            (honour, counted)
+            (honour, met)
             for honour in honours
-            if (counted := person_times.reached(honour, year, cutoff)) is not None
+            if not (person_id in honorary and honour.id in done)
+            and (met := person_times.of(honour).reached(honour, year, cutoff)) is not None
         ]
         offered = _offered(
-            [honour for honour, _counted in reached],
+            [honour for honour, _met in reached],
             held.get(person_id, ()),
             awarded.get(person_id, ()),
+            rules.active_covers_supporting,
         )
-        found += [
-            (honour, person_id, counted.total_days, counted.since, joined)
-            for honour, counted in reached
-            if honour.id in offered
-        ]
+        found += [(honour, person_id, met) for honour, met in reached if honour.id in offered]
     people = {
         p.id: p
         for p in db.scalars(
@@ -1489,20 +2080,39 @@ def due_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]
         )
     }
     entries = [
-        DueEntry(
-            people[person_id],
-            honour,
-            days,
-            full_years(days, cutoff),
-            since,
-            joined,
-            cutoff,
-            times[person_id].incomplete(honour),
-        )
-        for honour, person_id, days, since, joined in found
+        _due_entry(people[person_id], honour, times[person_id], met, cutoff)
+        for honour, person_id, met in found
     ]
     entries.sort(key=_entry_order)
     return entries
+
+
+def _due_entry(
+    person: RegisterPerson, honour: RegisterHonour, times: _Times, met: _Reached, cutoff: date
+) -> DueEntry:
+    """Builds a line of the lists of a year.
+
+    :param person: The person.
+    :param honour: The honour.
+    :param times: All periods of the person.
+    :param met: What ``_Times.met`` counted for the honour.
+    :param cutoff: The day of reckoning.
+    :return: The entry.
+    """
+    return DueEntry(
+        person,
+        honour,
+        met.counted.total_days,
+        _reckoned(met.counted, cutoff),
+        met.counted.since,
+        times.joined(),
+        cutoff,
+        times.of(honour).incomplete(honour),
+        met.condition,
+        met.office,
+        met.counted,
+        times.function_names(honour),
+    )
 
 
 def ceremony_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueEntry]:
@@ -1533,19 +2143,9 @@ def ceremony_entries(db: Session, account_id: uuid.UUID, year: int) -> list[DueE
         }
         for item in planned:
             person_times = times.get(item.entry.person_id) or _Times()
-            counted = years_of(person_times.spans(item.honour), cutoff)
-            entries.append(
-                DueEntry(
-                    people[item.entry.person_id],
-                    item.honour,
-                    counted.total_days,
-                    full_years(counted.total_days, cutoff),
-                    counted.since,
-                    person_times.joined(),
-                    cutoff,
-                    person_times.incomplete(item.honour),
-                )
-            )
+            met = person_times.of(item.honour).met(item.honour, cutoff)
+            person = people[item.entry.person_id]
+            entries.append(_due_entry(person, item.honour, person_times, met, cutoff))
         entries.sort(key=_entry_order)
     return entries
 
@@ -1589,11 +2189,22 @@ def due_honours(db: Session, account_id: uuid.UUID, year: int) -> DueResult:
     """
     if not 1900 <= year <= 2200:
         raise RegisterHonourError(_("Das Jahr ist nicht möglich."), 422, "year")
+    cutoff = date(year, 12, 31)
+    planned = planned_entries(db, account_id, year)
+    rules = honour_settings(db, account_id)
+    settled = honorary_people(db, account_id, cutoff) if rules.honorary_ends_club_honours else set()
     return DueResult(
         year,
-        date(year, 12, 31),
+        cutoff,
         due_entries(db, account_id, year),
-        planned_entries(db, account_id, year),
+        planned,
+        frozenset(
+            item.entry.id
+            for item in planned
+            if item.entry.person_id in settled
+            and item.honour.issuer == HonourIssuer.CLUB
+            and not item.honour.grants_honorary
+        ),
     )
 
 
@@ -1875,13 +2486,34 @@ def unplan_honours(
 # ---- order list ---------------------------------------------------------------------------
 
 
+def _due_note(entry: DueEntry) -> str:
+    """Writes the note of a line of the order list.
+
+    :param entry: The line.
+    :return: The condition that is met, the years in office, the functions the years come from and
+        whether a start is unknown, each only when there is something to say.
+    """
+    parts = []
+    if entry.condition:
+        parts.append(_("Voraussetzung: %(condition)s") % {"condition": entry.condition.text})
+    if entry.office_display is not None:
+        parts.append(_("%(years)s Amtsjahre") % {"years": format_number(entry.office_display, 1)})
+    if entry.functions:
+        parts.append(_("Funktionen: %(names)s") % {"names": ", ".join(entry.functions)})
+    if entry.unknown_start:
+        parts.append(_("Mindestens, ein Beginn ist unbekannt"))
+    return "; ".join(parts)
+
+
 def due_csv(db: Session, entries: Sequence[DueEntry]) -> bytes:
     """Writes the order list of the honours as CSV (semicolon, UTF-8).
 
     Columns: member number, name, date of birth, honour, issuer, years, joined and a note. The date
     of birth is written only for people who consented to "Geburtstag in Listen" (#715), like the
     member list shows it; otherwise the cell stays empty. The note says that the years are too low
-    because the start of a period is not known (#722); the years themselves stay a number.
+    because the start of a period is not known (#722), and for an honour with conditions which one
+    is met and the years in office (#1441), for years in functions which ones they were (#1454); the
+    years themselves stay a number.
 
     :param db: Database session.
     :param entries: What ``ceremony_entries`` returned: due and planned honours of the year.
@@ -1912,7 +2544,7 @@ def due_csv(db: Session, entries: Sequence[DueEntry]) -> bytes:
             issuers[entry.honour.issuer],
             f"{entry.years_display:.1f}".replace(".", ","),
             entry.joined,
-            _("Mindestens, ein Beginn ist unbekannt") if entry.incomplete else "",
+            _due_note(entry),
         ]
         for entry in entries
     ]
@@ -1959,11 +2591,12 @@ def planned_entry_ids(
 def topic_markdown(entries: Sequence[DueEntry], *, with_joined: bool) -> str:
     """Writes the honours of a year as a Markdown list for a topic of the committee.
 
-    The text holds the names, the honour and the counted years, and the day of joining only for a
-    confidential topic: whoever reads the topics of the committee may not read the card index.
+    The text holds the names, the honour and the counted years, and the day of joining and the
+    functions the years come from only for a confidential topic: whoever reads the topics of the
+    committee may not read the card index.
 
     :param entries: What ``ceremony_entries`` returned: due and planned honours of the year.
-    :param with_joined: Add the day of joining (the topic is confidential).
+    :param with_joined: Add the day of joining and the functions (the topic is confidential).
     :return: One heading per honour with a bullet per person; a short note for an empty list.
     """
     if not entries:
@@ -1980,7 +2613,13 @@ def topic_markdown(entries: Sequence[DueEntry], *, with_joined: bool) -> str:
         joined = (
             f", {_('Eintritt')} {format_day(entry.joined)}" if with_joined and entry.joined else ""
         )
-        lines.append(f"- {display_name(entry.person)} ({entry.counted_text}{joined})")
+        held = f"; {', '.join(entry.functions)}" if with_joined and entry.functions else ""
+        met = (
+            "; " + _("Voraussetzung: %(condition)s") % {"condition": entry.condition.text}
+            if entry.condition
+            else ""
+        )
+        lines.append(f"- {display_name(entry.person)} ({entry.counted_text}{held}{joined}{met})")
     return "\n".join(lines)
 
 

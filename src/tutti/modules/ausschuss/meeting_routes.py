@@ -82,7 +82,7 @@ from tutti.modules.ausschuss.meetings import (
     set_own_attendance,
 )
 from tutti.modules.ausschuss.project_link_views import links_for_page
-from tutti.modules.ausschuss.quorum_views import quorum_view
+from tutti.modules.ausschuss.quorum_views import SHARE_CHOICES, quorum_view, rules_view
 from tutti.modules.ausschuss.setup_forms import (
     committee_path,
     moved,
@@ -305,7 +305,7 @@ def create_meeting_route(
     db: DbSession,
     form: Annotated[MeetingForm, Form()],
 ) -> RedirectResponse:
-    """Plans a meeting from a template and expects the line-up of the day.
+    """Plans a meeting from a template and expects the committee of the day.
 
     :param request: Current request.
     :param ctx: Group context with ``ausschuss.schreiben``.
@@ -377,6 +377,9 @@ def show_meeting(
                 meeting_path(ctx, meeting),
                 meeting_path(ctx, meeting, "#teilnahme"),
             ),
+            # The dialog "Regeln" of a planned meeting, for whoever may change them (#1449)
+            "rules": rules_view(db, ctx, meeting),
+            "share_choices": SHARE_CHOICES,
             "base": meeting_path(ctx, meeting),
             "list_path": meetings_page(ctx),
             "status_labels": MEETING_STATUS_LABELS,
@@ -543,7 +546,8 @@ def attendance_route(
     """Lets the reader say whether they come, come online or are excused.
 
     :param request: Current request.
-    :param ctx: Group context; only members of the line-up are accepted by the service.
+    :param ctx: Group context; the service accepts members of the committee and
+        people on the list.
     :param db: Database session of the request.
     :param meeting: Meeting from the path.
     :param form: The answer.

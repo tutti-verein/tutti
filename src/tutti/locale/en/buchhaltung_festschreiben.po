@@ -312,3 +312,6 @@ msgstr "From %(day)s"
 
 msgid "Umsatzsteuerstatus geändert"
 msgstr "VAT status changed"
+
+msgid "Protokoll der Buchhaltung"
+msgstr "Accounting log"

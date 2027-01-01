@@ -25,6 +25,12 @@ from tutti.i18n import N_, _, _l
 from tutti.models import AccountingExpenseClaim
 from tutti.modules.buchhaltung.access import READ, WRITE
 from tutti.modules.buchhaltung.expense_state import EXPENSE_KIND
+from tutti.modules.buchhaltung.history_objects import (
+    find_documents,
+    find_donations,
+    find_entries,
+    find_expenses,
+)
 
 ENTRY_KIND = "buchhaltung.entry"
 DOCUMENT_KIND = "buchhaltung.document"
@@ -199,6 +205,7 @@ ENTRY_HISTORY_KIND = HistoryKind(
     },
     core_events=("created", "updated", "deleted", "correction"),
     of_account=True,
+    find_objects=find_entries,
 )
 DOCUMENT_HISTORY_KIND = HistoryKind(
     key=DOCUMENT_KIND,
@@ -210,6 +217,7 @@ DOCUMENT_HISTORY_KIND = HistoryKind(
     amounts=frozenset({"amount"}),
     core_events=("created", "updated", "deleted", "correction"),
     of_account=True,
+    find_objects=find_documents,
 )
 # Not registered: these changes are only in the audit log
 DONATION_SETUP_KIND = HistoryKind(
@@ -243,6 +251,7 @@ EXPENSE_HISTORY_KIND = HistoryKind(
     event_text=partial(expense_event, ()),
     core_events=("created", "updated", "deleted", "correction"),
     of_account=True,
+    find_objects=find_expenses,
 )
 DONATION_HISTORY_KIND = HistoryKind(
     key=DONATION_KIND,
@@ -259,4 +268,5 @@ DONATION_HISTORY_KIND = HistoryKind(
     },
     core_events=("created", "updated", "deleted", "correction"),
     of_account=True,
+    find_objects=find_donations,
 )

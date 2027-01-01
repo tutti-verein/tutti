@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the lists a club makes for itself in the member records (#1439).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+
+msgid "Feld nur für Bearbeiter"
+msgstr "Field only for editors"
+
+msgid "Liste gespeichert."
+msgstr "List saved."
+
+msgid "Liste kopiert."
+msgstr "List copied."
+
+msgid "Liste gelöscht."
+msgstr "List deleted."
+
+msgid "Ohne Ort"
+msgstr "No city"
+
+msgid "Ohne Instrument"
+msgstr "No instrument"
+
+msgid "Geburtsdatum und Alter nur von Personen, die der Weitergabe zugestimmt haben."
+msgstr "Date of birth and age only of people who agreed to it being shown."
+
+msgid "Nur Kontakte, die an den Verein oder den Verband weitergegeben werden dürfen."
+msgstr "Only contacts that may be passed on to the club or the association."
+
+msgid "Diese Liste filtert nach einem Feld, das du nicht sehen darfst."
+msgstr "This list filters by a field you may not see."
+
+msgid "Den Wert „{value}“ des Feldes „{name}“ gibt es nicht mehr."
+msgstr "The value \"{value}\" of the field \"{name}\" no longer exists."
+
+msgid "Den Filter {kind} „{name}“ gibt es nicht mehr."
+msgstr "The filter {kind} \"{name}\" no longer exists."
+
+msgid "Diese Liste filtert nach fehlenden Mandaten. Dafür fehlt dir das Recht „Beiträge“."
+msgstr "This list filters by missing mandates. You lack the right \"Fees\" for that."
+
+msgid "Die Spalte „{name}“ fehlt, das Feld gibt es nicht mehr."
+msgstr "The column \"{name}\" is missing, its field no longer exists."
+
+msgid "Spalten mit Feldern, die du nicht sehen darfst, fehlen."
+msgstr "Columns with fields you may not see are missing."
+
+msgid "Suche: {text}"
+msgstr "Search: {text}"
+
+msgid "Alter: {first} bis {last}"
+msgstr "Age: {first} to {last}"
+
+msgid "Alter: ab {first}"
+msgstr "Age: from {first}"
+
+msgid "Alter: bis {last}"
+msgstr "Age: up to {last}"
+
+msgid "Geburtstag im {month}"
+msgstr "Birthday in {month}"
+
+msgid "Auch Ausgetretene und Verstorbene"
+msgstr "Also people who left or died"
+
+msgid "Bitte einen Namen eingeben."
+msgstr "Please enter a name."
+
+msgid "Eine Liste mit diesem Namen gibt es schon."
+msgstr "A list with this name already exists."
+
+msgid "Bitte zuerst das Feld wählen."
+msgstr "Please choose the field first."
+
+msgid "Dieses Feld gibt es nicht."
+msgstr "This field does not exist."
+
+msgid "Das Alter muss zwischen 0 und %(max)d liegen."
+msgstr "The age must be between 0 and %(max)d."
+
+msgid "„Alter bis“ darf nicht kleiner sein als „Alter von“."
+msgstr "\"Age to\" must not be lower than \"Age from\"."
+
+msgid "Diesen Monat gibt es nicht."
+msgstr "This month does not exist."
+
+msgid "Bitte mindestens eine Spalte wählen."
+msgstr "Please choose at least one column."
+
+msgid "Höchstens %(max)d Spalten."
+msgstr "At most %(max)d columns."
+
+msgid "Eine leere Spalte braucht eine Überschrift, zum Beispiel „Unterschrift“."
+msgstr "An empty column needs a heading, for example \"Signature\"."
+
+msgid "Die Spalte „{name}“ steht doppelt in der Liste."
+msgstr "The column \"{name}\" is in the list twice."
+
+msgid "Geburtstag im Jahr"
+msgstr "Birthday in the year"
+
+msgid "Die Auswahl hat sich gerade geändert. Bitte prüfe sie und speichere noch einmal."
+msgstr "The choices have just changed. Please check them and save again."
+
+msgid "Höchstens %(max)d eigene Listen."
+msgstr "At most %(max)d own lists."
+
+msgid "Kopie von {name}"
+msgstr "Copy of {name}"
+
+msgid "Leere Spalte"
+msgstr "Empty column"
+
+msgid "Neue Liste"
+msgstr "New list"
+
+msgid "Eigene Listen"
+msgstr "Own lists"
+
+msgid "Was ihr regelmäßig braucht, zum Beispiel eine Teilnehmerliste mit Spalte für die Unterschrift, stellst du einmal zusammen und öffnest es immer mit dem aktuellen Stand."
+msgstr "What you need regularly, for example a list of participants with a column for the signature: put it together once and it always opens with the current data."
+
+msgid "Fertige Listen"
+msgstr "Ready-made lists"
+
+msgid "Solange ein Filter fehlt, zeigt die Liste niemanden."
+msgstr "As long as a filter is missing, the list shows nobody."
+
+msgid "Zu diesen Filtern gibt es niemanden."
+msgstr "Nobody matches these filters."
+
+msgid "Liste „%(name)s“ wirklich löschen? Die Mitglieder bleiben."
+msgstr "Really delete the list \"%(name)s\"? The members stay."
+
+msgid "Wer auf die Liste kommt"
+msgstr "Who is on the list"
+
+msgid "Alter von"
+msgstr "Age from"
+
+msgid "Alter bis"
+msgstr "Age to"
+
+msgid "Geburtstag im Monat"
+msgstr "Birthday in the month"
+
+msgid "Das Alter wählt aus allen aus, der Monat nur aus Personen mit der Einwilligung „Geburtstag in Listen“."
+msgstr "The age picks from everybody, the month only from people with the consent \"Birthday in lists\"."
+
+msgid "Reihenfolge und Papier"
+msgstr "Order and paper"
+
+msgid "Gruppieren nach"
+msgstr "Group by"
+
+msgid "Keine Gruppen"
+msgstr "No groups"
+
+msgid "Wer zum Beispiel in zwei Bereichen ist, steht in beiden Gruppen."
+msgstr "Somebody in two areas, for example, is in both groups."
+
+msgid "%(name)s (gibt es nicht mehr)"
+msgstr "%(name)s (no longer exists)"
+
+msgid "PDF im Querformat"
+msgstr "PDF in landscape"
+
+msgid "Spalte"
+msgstr "Column"
+
+msgid "Leere Spalte zum Ausfüllen"
+msgstr "Empty column to fill in"
+
+msgid "Überschrift der leeren Spalte"
+msgstr "Heading of the empty column"
+
+msgid "z. B. Unterschrift"
+msgstr "e.g. Signature"
+
+msgid "Spalte entfernen"
+msgstr "Remove column"
+
+msgid "Liste bearbeiten"
+msgstr "Edit list"
+
+msgid "Gespeichert werden nur Spalten und Filter. Beim Öffnen zeigt die Liste immer den aktuellen Stand der Kartei."
+msgstr "Only columns and filters are saved. When opened, the list always shows the current card index."
+
+msgid "Liste"
+msgstr "List"
+
+msgid "z. B. Teilnehmer Jugendfreizeit"
+msgstr "e.g. Participants youth camp"
+
+msgid "Von links nach rechts, höchstens %(max)s. Kontakte erscheinen nur, wenn sie an den Verein oder den Verband weitergegeben werden dürfen, Geburtsdatum und Alter nur mit Einwilligung."
+msgstr "From left to right, at most %(max)s. Contacts only appear when they may be passed on to the club or the association, date of birth and age only with consent."
+
+msgid "Spalte hinzufügen"
+msgstr "Add column"
+
+msgid "Von den gewählten Spalten ist keine übrig."
+msgstr "None of the chosen columns is left."

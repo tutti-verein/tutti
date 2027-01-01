@@ -10,7 +10,7 @@ themselves (``tutti.erasure``); this file knows none of them.
 import uuid
 from collections.abc import Callable, Collection
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
@@ -20,9 +20,10 @@ from tutti.disclosure import Subject
 from tutti.erasure import Finding, clear_in_modules, counts_of, find_in_modules, removable_keys
 from tutti.groups.account_lock import stay_in_account
 from tutti.i18n import _
-from tutti.models import Group, Loan, RegisterPerson
+from tutti.models import Group, Loan, RegisterPerson, RegisterRelation
 from tutti.modules.mitglieder.access import account_group_ids
 from tutti.modules.mitglieder.membership_sync import loans_of_people
+from tutti.modules.mitglieder.moving import lock_people_found
 
 
 class ElsewhereError(Exception):
@@ -77,9 +78,11 @@ def hold_references(db: Session, person: RegisterPerson) -> set[uuid.UUID]:
     """Locks a person and what points at the person, before the person or their data go (#1213).
 
     The order is the one of ``change_seq.py``: the account for a move, the loans, the groups, the
-    person. All loans of the person and of their memberships, their references go. All groups of
-    the club, because whoever lends something, adds a helper or a birthday or changes a membership
-    holds the group: nothing new can point at the person until the commit (#1152).
+    person together with everybody they have a relation with: the relations go, and who loses a
+    guardian gets a new change number (#1425). All loans of the person and of their memberships,
+    their references go. All groups of the club, because whoever lends something, adds a helper or
+    a birthday or changes a membership holds the group: nothing new can point at the person until
+    the commit (#1152).
 
     :param db: Database session, the locks hold until the commit.
     :param person: The person, read again once locked.
@@ -95,6 +98,21 @@ def hold_references(db: Session, person: RegisterPerson) -> set[uuid.UUID]:
         lambda: set(account_group_ids(db, account_id)),
         lambda: loans_of_people(db, myself, all_of=account_id) | set(db.scalars(loans)),
     )
+
+    def related() -> set[uuid.UUID]:
+        """Finds the person and the people at the other end of the relations.
+
+        :return: Their ids.
+        """
+        ends = select(RegisterRelation.person_a_id, RegisterRelation.person_b_id).where(
+            or_(
+                RegisterRelation.person_a_id == person_id, RegisterRelation.person_b_id == person_id
+            )
+        )
+        return {person_id, *(end for row in db.execute(ends) for end in row)}
+
+    db.flush()
+    lock_people_found(db, related, deleting=True)
     lock_row(db, person)
     return held
 

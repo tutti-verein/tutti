@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tools of the MCP server for the history of setlists, projects, tasks, committee and books (#923).
 
-Two tools serve all of these objects: one reads the history, one adds a correction. The kind of
+``list_change_log`` reads the changes of all modules of a group in one list (#1458). Two tools serve
+all of these objects: one reads the history, one adds a correction. The kind of
 object is an argument, so the list of tools stays short; the history of score sets, inventory
 items and requests of helpers has its own tools (``list_score_events`` and the like). The tools go
 through the API of the group, so the rights of the member apply (the history of an object needs the
@@ -13,6 +14,7 @@ lines; the parameters are described in the ``Field`` of each argument.
 """
 
 import uuid
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -34,6 +36,7 @@ PATHS = {
     "committee_template": "/committee/templates",
     "seat": "/committee/seats",
     "office": "/committee/offices",
+    "letter": "/committee/letters",
     "accounting_entry": "/accounting/entries",
     "accounting_document": "/accounting/documents",
 }
@@ -49,13 +52,14 @@ ObjectTypeArg = Annotated[
         "committee_template",
         "seat",
         "office",
+        "letter",
         "accounting_entry",
         "accounting_document",
     ],
     Field(
         description="Kind of object: setlist, project, task, cash_register and drinks (of the "
         "organisation; drinks with the UUID of their project), meeting, rubric, "
-        "committee_template, seat and office (of the committee), "
+        "committee_template, seat, office and letter (of the committee), "
         "accounting_entry and accounting_document (entry and receipt of the bookkeeping)"
     ),
 ]
@@ -94,13 +98,64 @@ def register_history_tools(server: MCPServer, call: CallApi) -> None:
         page: Annotated[int, Field(ge=1, description="Page from 1, 50 events each")] = 1,
     ) -> dict[str, Any]:
         """Read the history of a setlist, project, task or an object of the committee (meeting,
-        rubric, committee_template, seat, office), newest first, 50 events per page, each with
-        what happened, who did it and when. Needs the right to read the history of that object;
-        the history of score sets, items and requests has its own tools."""
+        rubric, committee_template, seat, office, letter), newest first, 50 events per page, each
+        with what happened, who did it and when. Needs the right to read the history of that
+        object; the history of score sets, items and requests has its own tools."""
         params: dict[str, Any] = {"page": page}
         if event:
             params["event"] = event
         return await call(ctx, group, "GET", events_path(object_type, object_id), params)
+
+    @server.tool(annotations=READ)
+    async def list_change_log(
+        ctx: Context,
+        group: GroupArg = None,
+        starts_on: Annotated[date | None, Field(description="First day")] = None,
+        ends_on: Annotated[date | None, Field(description="Last day")] = None,
+        person: Annotated[
+            str | None,
+            Field(
+                description="Who made the change, a key of people from list_change_log_filters; "
+                "none for entries without a person"
+            ),
+        ] = None,
+        module: Annotated[str | None, Field(description="Key of a module")] = None,
+        kind: Annotated[
+            str | None, Field(description="Kind of the object, e.g. inventar.item")
+        ] = None,
+        event: Annotated[
+            str | None, Field(description="What happened, e.g. created, updated, deleted")
+        ] = None,
+        origin: Annotated[
+            Literal["web", "app", "assistant", "none"] | None,
+            Field(description="Where the change was made; none for entries without an origin"),
+        ] = None,
+        page: Annotated[int, Field(ge=1)] = 1,
+        per_page: Annotated[int, Field(ge=1, le=200)] = 50,
+    ) -> dict[str, Any]:
+        """List the changes of all modules of a group, newest first: who changed what and when,
+        with old and new values. Finds deleted objects as well (event deleted). Needs the right
+        to see the change log of the group; an entry appears only when the member may read the
+        history of its object. The filters can be combined, their values come from
+        list_change_log_filters. An unknown or hidden value gives an empty list."""
+        filters = {
+            "starts_on": starts_on.isoformat() if starts_on else None,
+            "ends_on": ends_on.isoformat() if ends_on else None,
+            "person": person,
+            "module": module,
+            "kind": kind,
+            "event": event,
+            "origin": origin,
+        }
+        params = {"page": page, "per_page": per_page}
+        params |= {name: value for name, value in filters.items() if value}
+        return await call(ctx, group, "GET", "/change-log", params)
+
+    @server.tool(annotations=READ)
+    async def list_change_log_filters(ctx: Context, group: GroupArg = None) -> dict[str, Any]:
+        """List the values the filters of list_change_log take: modules, kinds of objects, events,
+        people and origins, each with key and label."""
+        return await call(ctx, group, "GET", "/change-log/filters")
 
     @server.tool(annotations=WRITE)
     async def add_history_correction(

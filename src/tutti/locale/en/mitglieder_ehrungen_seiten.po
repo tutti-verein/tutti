@@ -125,9 +125,6 @@ msgstr "The honour is still entered and cannot be deleted. Archive it instead."
 msgid "Grundlage"
 msgstr "Basis"
 
-msgid "Jede Funktion"
-msgstr "Any function"
-
 msgid "Ohne Regel wird die Ehrung nie als fällig angezeigt, man trägt sie von Hand ein."
 msgstr "Without a rule the honour never shows as due, it is entered by hand."
 
@@ -266,3 +263,196 @@ msgstr "Note as a confidential topic for the committee"
 
 msgid "Wer in einem Jahr eine Ehrung erreicht, vorsehen und verleihen."
 msgstr "See who reaches an honour in a year, plan and award it."
+
+msgid "„Nur Zeit im eigenen Verein“ geht nur bei aktiven, fördernden und Mitgliedsjahren."
+msgstr "\"Only time in the own club\" goes only with active years, supporting years and years of membership."
+
+msgid "Regeln für alle Ehrungen"
+msgstr "Rules for all honours"
+
+msgid "Aktive Ehrung ersetzt fördernde Stufen"
+msgstr "Active honour replaces supporting steps"
+
+msgid "Wer eine Ehrung für aktive Jahre bekommen hat, wird beim selben Herausgeber nicht mehr für fördernde Jahre oder die Gesamtmitgliedschaft mit gleich vielen oder weniger Jahren vorgeschlagen."
+msgstr "Whoever got an honour for active years is no longer suggested by the same issuer for supporting years or the whole membership with as many or fewer years."
+
+msgid "Ehrenmitglieder bekommen keine weiteren Vereinsehrungen"
+msgstr "Honorary members get no further honours of the club"
+
+msgid "Gilt, sobald der Status eingetragen ist, auch wenn er erst später beginnt. Ehrungen von Verband und Kreis bleiben fällig, schon vorgesehene Ehrungen bleiben stehen."
+msgstr "Applies as soon as the status is entered, even if it starts later. Honours of the association and the district still fall due, honours planned already stay."
+
+msgid "Nur Zeit im eigenen Verein"
+msgstr "Only time in the own club"
+
+msgid "Status, die in den Wertelisten als „Zeit in einem anderen Verein“ gekennzeichnet sind, zählen dann nicht mit."
+msgstr "Statuses marked as \"Time in another club\" in the value lists do not count then."
+
+msgid "nur Zeit im eigenen Verein"
+msgstr "only time in the own club"
+
+msgid "Ist inzwischen Ehrenmitglied und bekommt nach eurer Regel keine Vereinsehrungen mehr."
+msgstr "Is an honorary member by now and gets no further honours of the club by your rule."
+
+msgid "Es gibt keinen Status mit der Bedeutung „Ehrenmitglied“. Lege ihn zuerst in den Wertelisten an."
+msgstr "There is no status with the meaning \"Honorary member\". Create it in the value lists first."
+
+msgid "Dieser Status steht nicht für die Ehrenmitgliedschaft."
+msgstr "This status does not stand for the honorary membership."
+
+msgid "Diese Ehrung ist keine Ehrenmitgliedschaft."
+msgstr "This honour is no honorary membership."
+
+msgid "Diese Person ist schon Ehrenmitglied."
+msgstr "This person is an honorary member already."
+
+msgid "Am %(day)s ist diese Person kein Mitglied."
+msgstr "This person is no member on %(day)s."
+
+msgid "%(person)s ist ab %(day)s als „%(status)s“ eingetragen."
+msgstr "%(person)s is entered as \"%(status)s\" from %(day)s on."
+
+msgid "Eine von mehreren Voraussetzungen"
+msgstr "One of several conditions"
+
+msgid "%(count)d Mitgliedsjahr"
+msgid_plural "%(count)d Mitgliedsjahre"
+msgstr[0] "%(count)d year of membership"
+msgstr[1] "%(count)d years of membership"
+
+msgid "%(count)d Amtsjahr"
+msgid_plural "%(count)d Amtsjahre"
+msgstr[0] "%(count)d year in office"
+msgstr[1] "%(count)d years in office"
+
+msgid "%(member)s und %(office)s"
+msgstr "%(member)s and %(office)s"
+
+msgid "Voraussetzung: %(condition)s"
+msgstr "Condition: %(condition)s"
+
+msgid "%(years)s Mitgliedsjahre"
+msgstr "%(years)s years of membership"
+
+msgid "%(years)s Amtsjahre"
+msgstr "%(years)s years in office"
+
+msgid "Die Jahre stehen bei den einzelnen Voraussetzungen."
+msgstr "The years belong to the single conditions."
+
+msgid "Bei mehreren Voraussetzungen gibt es keine Frist."
+msgstr "There is no time limit with several conditions."
+
+msgid "Das gibt es nur bei „Eine von mehreren Voraussetzungen“."
+msgstr "This exists only with \"One of several conditions\"."
+
+msgid "Trage 1 bis %(max)d Voraussetzungen ein."
+msgstr "Enter 1 to %(max)d conditions."
+
+msgid "Die Mitgliedsjahre müssen zwischen 1 und %(max)d liegen."
+msgstr "The years of membership must be between 1 and %(max)d."
+
+msgid "Die Amtsjahre müssen zwischen 0 und %(max)d liegen."
+msgstr "The years in office must be between 0 and %(max)d."
+
+msgid "Eine Funktion steht doppelt in der Auswahl."
+msgstr "A function is in the selection twice."
+
+msgid "Wähle aus, welche Funktionen als Amtsjahre zählen."
+msgstr "Choose which functions count as years in office."
+
+msgid "Ehrenmitgliedschaft"
+msgstr "Honorary membership"
+
+msgid "oder"
+msgstr "or"
+
+msgid "Ämter: %(names)s"
+msgstr "Offices: %(names)s"
+
+msgid "Voraussetzungen"
+msgstr "Conditions"
+
+msgid "Eine Zeile genügt. Leere Zeilen zählen nicht, Amtsjahre leer lassen, wenn keine nötig sind."
+msgstr "One line is enough. Empty lines do not count, leave the years in office empty when none are needed."
+
+msgid "und Amtsjahre"
+msgstr "and years in office"
+
+msgid "Voraussetzung %(place)s: Mitgliedsjahre"
+msgstr "Condition %(place)s: years of membership"
+
+msgid "Voraussetzung %(place)s: Amtsjahre"
+msgstr "Condition %(place)s: years in office"
+
+msgid "Diese Funktionen zählen als Amtsjahre"
+msgstr "These functions count as years in office"
+
+msgid "In den Wertelisten gibt es noch keine Funktion."
+msgstr "There is no function in the value lists yet."
+
+msgid "Es zählen die Funktionen aus der Kartei. Wer zwei zugleich hatte, bekommt die Zeit einmal."
+msgstr "The functions of the card index count. Whoever had two at once gets the time once."
+
+msgid "Ist die Ehrenmitgliedschaft"
+msgstr "Is the honorary membership"
+
+msgid "Wer schon Ehrenmitglied ist, wird nicht vorgeschlagen. Den Status trägst du nach dem Beschluss auf der Seite „Ehrungen“ ein."
+msgstr "Honorary members are not suggested. After the decision you enter the status on the page \"Honours\"."
+
+msgid "Ehrenmitglieder ohne Status"
+msgstr "Honorary members without the status"
+
+msgid "Diese Personen haben die Ehrenmitgliedschaft als Ehrung, aber noch nicht als Status. Trage ihn ein, sobald sie beschlossen ist."
+msgstr "These people have the honorary membership as an honour but not as a status yet. Enter it once it has been decided."
+
+msgid "vorgesehen für %(year)s"
+msgstr "planned for %(year)s"
+
+msgid "verliehen am %(day)s"
+msgstr "awarded on %(day)s"
+
+msgid "Status für %(name)s eintragen"
+msgstr "Enter status for %(name)s"
+
+msgid "Status eintragen"
+msgstr "Enter status"
+
+msgid "erfüllt: %(condition)s"
+msgstr "met: %(condition)s"
+
+msgid "%(name)s wird Ehrenmitglied"
+msgstr "%(name)s becomes an honorary member"
+
+msgid "Ehrenmitglied ab"
+msgstr "Honorary member from"
+
+msgid "Diese Status enden am Tag davor"
+msgstr "These statuses end the day before"
+
+msgid "Wer aktiv bleibt, behält den aktiven Status neben der Ehrenmitgliedschaft."
+msgstr "Whoever stays active keeps the active status beside the honorary membership."
+
+msgid "Der Status endet am %(day)s, danach ist die Person ausgetreten oder verstorben."
+msgstr "The status ends on %(day)s, after that the person left or died."
+
+msgid "Daneben gilt weiter: %(statuses)s."
+msgstr "Beside it these go on: %(statuses)s."
+
+msgid "Funktionen: %(names)s"
+msgstr "Functions: %(names)s"
+
+msgid "Die einzelne Funktion passt nicht zur Auswahl der Funktionen."
+msgstr "The single function does not go with the choice of functions."
+
+msgid "Funktionen gibt es nur bei Funktionsjahren und bei „Eine von mehreren Voraussetzungen“."
+msgstr "Functions go only with years in a function and with “One of several conditions”."
+
+msgid "Diese Funktionen zählen zusammen"
+msgstr "These functions count together"
+
+msgid "Ohne Auswahl zählt jede Funktion."
+msgstr "Without a choice every function counts."
+
+msgid "als %(functions)s"
+msgstr "as %(functions)s"

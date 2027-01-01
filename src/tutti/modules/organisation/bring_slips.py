@@ -45,7 +45,7 @@ from tutti.db import lock_row
 from tutti.error_codes import coded
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import FileStore
-from tutti.i18n import _, _l
+from tutti.i18n import _, _l, weekday_day
 from tutti.models import (
     Group,
     PlanningBringCategory,
@@ -717,8 +717,6 @@ def placeholders(
     :param slip: The slip.
     :return: Value by placeholder name; a missing place or time is a line to fill in by hand.
     """
-    from tutti.modules.organisation.info_sheet_pdf import weekday_day
-
     category = part.category
     when: time | None = category.drop_off_from
     return {

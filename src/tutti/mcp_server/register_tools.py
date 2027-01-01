@@ -148,7 +148,9 @@ def register_register_tools(server: MCPServer, call: CallApi) -> None:
         mitglieder.einrichten). An area may point at a group of the club (group_id). A function with
         a role (role_id) is refused (403), a person links roles in Tutti. A status may say what it
         means (meaning: left and deceased end the membership, external, helper and guest are no
-        members); leaving, figures and honours go by that and not by the name. A function may carry
+        members); leaving, figures and honours go by that and not by the name. A status may also
+        stand for the time in another club of the association (other_club): it counts for the
+        honours, except for those with own_club_only. A function may carry
         the name its association uses (association_name). 409 for a name already in the list."""
         # What was left out stays out: a status then gets the meaning of its name (#1066)
         body = data.model_dump(mode="json", by_alias=True, exclude_unset=True)

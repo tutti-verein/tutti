@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the shared address book of a group (#1435).
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Andere Vereine, Firmen und Stellen mit ihrer Anschrift."
+msgstr "Other clubs, companies and offices with their address."
+
+msgid "Trage zum Beispiel Vereine ein, die ihr zum Jubiläum einladet, oder Firmen, denen ihr eine Rechnung schickt."
+msgstr "For example, enter clubs you invite to your anniversary, or companies you send an invoice to."
+
+msgid "Nur hier im Adressbuch, steht nie auf einem Schreiben."
+msgstr "Only here in the address book, never printed on a letter."
+
+msgid "Die Einträge sind mit keiner Person verknüpft. Bitte dort nach dem Namen suchen."
+msgstr "The entries are not linked to a person. Please search for the name there."
+
+msgid "Die Anschrift darf höchstens {limit} Zeilen haben."
+msgstr "The address may have at most {limit} lines."
+
+msgid "Die Anschrift"
+msgstr "The address"
+
+msgid "Das ist keine E-Mail-Adresse."
+msgstr "This is not an email address."
+
+msgid "Die Ansprechperson"
+msgstr "The contact person"
+
+msgid "Eintrag angelegt."
+msgstr "Entry created."
+
+msgid "Adressbuch {name}"
+msgstr "Address book {name}"
+
+msgid "Verein oder Name"
+msgstr "Club or name"
+
+msgid "Straße, Postleitzahl und Ort in eigenen Zeilen, so wie sie auf den Umschlag gehören."
+msgstr "Street, postcode and town on lines of their own, just as they belong on the envelope."
+
+msgid "Eigene Anrede"
+msgstr "Own salutation"
+
+msgid "z. B. Liebe Erika,"
+msgstr "e.g. Dear Erika,"
+
+msgid "Ohne eigene Anrede gilt die des Schreibens."
+msgstr "Without a salutation of its own the one of the letter applies."
+
+msgid "Neuer Eintrag"
+msgstr "New entry"
+
+msgid "Name, Ansprechperson oder Ort"
+msgstr "Name, contact person or town"
+
+msgid "Eintrag ändern"
+msgstr "Edit entry"
+
+msgid "„%(name)s“ aus dem Adressbuch löschen? Schreiben behalten ihre Anschrift."
+msgstr "Delete “%(name)s” from the address book? Letters keep their address."
+
+msgid "Kein Eintrag gefunden."
+msgstr "No entry found."

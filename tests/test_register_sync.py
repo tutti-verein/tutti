@@ -17,7 +17,10 @@ from sqlalchemy import select
 from tests.factories import make_user
 from tests.helpers import count_queries
 from tests.test_register_people_api import Env, env  # noqa: F401
+from tests.test_register_relations import relate, years_ago
+from tutti.avatars import delete_picture, save_fetched_picture, store_picture
 from tutti.change_sync import ChangePage
+from tutti.config import Settings
 from tutti.groups.roles import COMMITTEE_KEY
 from tutti.models import (
     Account,
@@ -38,6 +41,7 @@ from tutti.models import (
     RegisterStatusPeriod,
     RegisterSyncDeletion,
     RegisterValue,
+    User,
     ValueKind,
 )
 from tutti.models.base import utc_now
@@ -153,6 +157,109 @@ def test_a_change_of_a_field_definition_renumbers_the_people_holding_a_value(env
     env.db.delete(field)
     env.db.commit()
     assert numbers(sync(env, page["cursor"]).json()) == ["1"]
+
+
+def test_a_new_profile_picture_renumbers_the_person_it_stands_for(
+    env: Env, settings: Settings
+) -> None:
+    """Picture, another one and none each reach the app; a check without news does not (#1425)."""
+    user = env.db.get_one(User, env.membership.user_id)
+    env.person("1", "Anna", "Treu", user_id=user.id)
+    env.person("2", "Ben", "Treu")
+    cursor = sync(env).json()["cursor"]
+    versions = []
+
+    for content in (b"first", b"second", None):
+        if content is None:
+            delete_picture(settings, user)
+        else:
+            store_picture(settings, user, content, "png", "manual")
+        env.db.commit()
+        page = sync(env, cursor).json()
+        assert numbers(page) == ["1"]
+        versions.append(page["people"][0]["photo"])
+        cursor = page["cursor"]
+        if content is not None:
+            save_fetched_picture(settings, user, content, "png", "idp")
+            env.db.commit()
+            assert sync(env, cursor).json()["people"] == []
+
+    assert versions[0] and versions[1] and versions[0] != versions[1]
+    assert versions[2] is None
+
+
+def test_a_profile_picture_renumbers_the_person_in_every_club(env: Env, settings: Settings) -> None:
+    """One login may stand for a person in several clubs, each has its own numbers (#1425)."""
+    user = env.db.get_one(User, env.membership.user_id)
+    other = Account(name="Brassband Musterhausen")
+    env.db.add(other)
+    env.db.flush()
+    anna = env.person("1", "Anna", "Treu", user_id=user.id)
+    twin = RegisterPerson(
+        account_id=other.id, member_number="9", first_name="Anna", last_name="Treu", user_id=user.id
+    )
+    env.db.add(twin)
+    env.db.commit()
+    env.db.refresh(anna)
+    env.db.refresh(twin)
+    before = anna.change_seq, twin.change_seq
+
+    store_picture(settings, user, b"first", "png", "manual")
+    env.db.commit()
+    env.db.refresh(anna)
+    env.db.refresh(twin)
+
+    assert (anna.change_seq, twin.change_seq) == (before[0] + 1, before[1] + 1)
+
+
+def test_a_profile_picture_behind_a_photo_of_the_card_index_changes_nothing(
+    env: Env, settings: Settings
+) -> None:
+    """The sheet shows the photo of the card index, so there is no news for the app (#1425)."""
+    user = env.db.get_one(User, env.membership.user_id)
+    env.person("1", "Anna", "Treu", user_id=user.id, photo_key="accounts/x/photo-a.png")
+    cursor = sync(env).json()["cursor"]
+
+    store_picture(settings, user, b"first", "png", "manual")
+    env.db.commit()
+
+    assert sync(env, cursor).json()["people"] == []
+
+
+@pytest.mark.parametrize("how", ["relation", "flag", "guardian deleted"])
+def test_a_guardian_who_comes_or_goes_renumbers_the_minor(env: Env, how: str) -> None:
+    """``guardian_missing`` reaches the app whatever takes the guardian away (#1425)."""
+    mother = env.person("1", "Maria", "Treu")
+    env.person("2", "Lena", "Treu", birth_date=years_ago(10, 40))
+    child = env.db.scalars(select(RegisterPerson).filter_by(member_number="2")).one()
+    cursor = sync(env).json()["cursor"]
+
+    relation = relate(env, mother, "Erziehungsberechtigte(r)", child)
+    page = sync(env, cursor).json()
+    assert [(p["member_number"], p["guardian_missing"]) for p in page["people"]] == [("2", False)]
+
+    if how == "relation":
+        env.db.delete(relation)
+    elif how == "flag":
+        env.value(ValueKind.RELATION, "Erziehungsberechtigte(r)").guardian = False
+    else:
+        env.db.delete(mother)
+    env.db.commit()
+    page = sync(env, page["cursor"]).json()
+    assert [(p["member_number"], p["guardian_missing"]) for p in page["people"]] == [("2", True)]
+
+
+def test_a_relation_without_a_guardian_renumbers_nobody(env: Env) -> None:
+    """The sheet shows no relations; a new name of a guardian kind is no news either (#1425)."""
+    anna, ben = env.person("1", "Anna", "Treu"), env.person("2", "Ben", "Treu")
+    relate(env, anna, "Erziehungsberechtigte(r)", ben)
+    cursor = sync(env).json()["cursor"]
+
+    relate(env, anna, "Geschwister", ben)
+    env.value(ValueKind.RELATION, "Erziehungsberechtigte(r)").name = "Sorgeberechtigt"
+    env.db.commit()
+
+    assert sync(env, cursor).json()["people"] == []
 
 
 def test_the_memo_never_travels_not_even_for_the_keeper(env: Env) -> None:

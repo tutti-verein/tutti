@@ -1,0 +1,175 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Fehlende Noten" (#1467, part_request_list in part_requests/routes.py): the work list of the Notenwart. One block per
+   musician (or per piece) with a PDF of everything in it, one row per part. The button of a row leads to the next state,
+   its menu to every other one with a word to the musician. The checkboxes belong to the form ``part-request-form``; the
+   bar at the bottom (score-selection.js) sends it with the state of its button. The filters travel in the address of
+   every form, so the list looks the same afterwards. #}
+{% extends "group_base.html" %}
+{% set page_title = _("Fehlende Noten") %}
+{% from "part_requests/_dialog.html" import request_dialog, typed_fields, request_facts with context %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/part-requests" %}
+{% set kept = ("?" ~ request.url.query) if request.url.query else "" %}
+{% set by_person = view.sort.value == "person" %}
+{% set filter_labels = {"pending": _("Offen und bereit"), "open": statuses["open"], "ready": statuses["ready"], "handed_over": statuses["handed_over"], "declined": statuses["declined"], "all": _("Alle")} %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/score-selection.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/dialog-fill.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Fehlende Noten") }}</h1>
+    <p>{{ _("Welche Noten einzelne Musiker auf Papier brauchen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#part-request-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Eintragen") }}</button>
+  </div>
+</div>
+
+<form method="get" action="{{ base }}" class="nw-filters" role="search">
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="q">{{ _("Musiker oder Stück suchen") }}</label>
+    <input class="form-control" id="q" name="q" type="search" maxlength="200" value="{{ view.q }}" placeholder="{{ _("Musiker oder Stück suchen") }}">
+  </div>
+  <div class="row g-2 align-items-end">
+    <div class="col-6 col-md-auto">
+      <label class="form-label" for="which">{{ _("Status") }}</label>
+      <select class="form-select" id="which" name="which">
+        {% for each in filters %}<option value="{{ each.value }}"{% if each == view.which %} selected{% endif %}>{{ filter_labels[each.value] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-auto">
+      <label class="form-label" for="sort">{{ _("Gliedern nach") }}</label>
+      <select class="form-select" id="sort" name="sort">
+        <option value="person"{% if by_person %} selected{% endif %}>{{ _("Musiker") }}</option>
+        <option value="piece"{% if not by_person %} selected{% endif %}>{{ pgettext("Noten", "Stück") }}</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+<p class="nw-count">{{ ngettext("%(num)s Anfrage", "%(num)s Anfragen", total) }}</p>
+{% if groups %}
+<form method="post" id="part-request-form" action="{{ base }}/status{{ kept }}">{% include "_csrf.html" %}</form>
+{# Selection bar: shown by score-selection.js once a row is checked. Above the groups, where it
+   sticks below the top on large screens; on phones it is fixed to the bottom. Not .nw-actions, see scores/list.html #}
+<div class="nw-selbar" role="region" aria-label="{{ _("Auswahl") }}" data-form="part-request-form" data-count-text="{{ _("%(num)s ausgewählt", num="{n}") }}">
+  <span class="nw-selbar-count" aria-live="polite"></span>
+  <div class="nw-selbar-buttons">
+    <button type="button" class="btn btn-link nw-selbar-clear" aria-label="{{ _("Auswahl aufheben") }}" title="{{ _("Auswahl aufheben") }}"><i class="bi bi-x-lg" aria-hidden="true"></i><span class="nw-selbar-text"> {{ _("Auswahl aufheben") }}</span></button>
+    <button type="submit" form="part-request-form" class="btn btn-outline-secondary" formaction="{{ base }}/print{{ kept }}" formtarget="_blank" aria-label="{{ _("Drucken") }}" title="{{ _("Drucken") }}"><i class="bi bi-printer" aria-hidden="true"></i><span class="nw-selbar-text"> {{ _("Drucken") }}</span></button>
+    <button type="submit" form="part-request-form" class="btn btn-outline-secondary" name="status" value="ready" aria-label="{{ statuses["ready"] }}" title="{{ statuses["ready"] }}"><i class="bi bi-inbox" aria-hidden="true"></i><span class="nw-selbar-text"> {{ statuses["ready"] }}</span></button>
+    <button type="submit" form="part-request-form" class="btn btn-primary" name="status" value="handed_over" aria-label="{{ statuses["handed_over"] }}" title="{{ statuses["handed_over"] }}"><i class="bi bi-check2" aria-hidden="true"></i><span class="nw-selbar-text"> {{ statuses["handed_over"] }}</span></button>
+  </div>
+</div>
+{% for heading, rows in groups %}
+{% set printable = [] %}
+{% for each in rows if files[each.id] %}{% set _added = printable.append("id=" ~ each.id) %}{% endfor %}
+<section class="nw-section" aria-labelledby="group-{{ loop.index }}">
+  <div class="nw-section-head">
+    <h2 id="group-{{ loop.index }}">{{ heading }}{% if by_person and not rows[0].membership_id %} <span class="nw-badge nw-badge-muted">{{ _("ohne Konto") }}</span>{% endif %}</h2>
+    {% if printable %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/print.pdf?{{ printable|join("&") }}" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ ngettext("%(num)s Stimme drucken", "%(num)s Stimmen drucken", printable|length) }}<span class="visually-hidden"> {{ heading }}</span></a>
+    {% endif %}
+  </div>
+  <ul class="nw-list">
+    {% for each in rows %}
+    {% set name = each.piece_title if by_person else each.name %}
+    {% set what = each.piece_title ~ ", " ~ each.name %}
+    <li>
+      <div class="nw-row nw-part-request">
+        <input class="form-check-input" type="checkbox" name="id" value="{{ each.id }}" form="part-request-form" aria-label="{{ _("%(what)s auswählen", what=what) }}">
+        <span class="nw-grow">
+          <strong>{% if by_person and each.score_set_id %}<a href="/g/{{ ctx.group.slug }}/scores/{{ each.score_set_id }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</strong>
+          <small class="d-block">{{ request_facts(each, reasons) }}</small>
+          {% if each.note %}<small class="d-block">{{ each.note }}</small>{% endif %}
+          {% if each.answer %}<small class="d-block"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ each.answer }}</small>{% endif %}
+          <small class="d-block nw-muted">{{ _("vom %(date)s", date=each.created_at|date_de) }}{% if each.created_by and each.created_by.display_name != each.name %} · {{ _("eingetragen von %(name)s", name=each.created_by.display_name) }}{% endif %}{% if not files[each.id] %} · {{ _("keine PDF im Archiv") }}{% endif %}</small>
+        </span>
+        <span class="nw-list-badges"><span class="nw-badge {{ badges[each.status] }}">{{ statuses[each.status] }}</span></span>
+        <span class="nw-file-actions">
+          {% set next = {"open": "ready", "ready": "handed_over"}.get(each.status.value) %}
+          {% if next %}
+          <form method="post" action="{{ base }}/status{{ kept }}">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="id" value="{{ each.id }}">
+            <button class="btn btn-sm btn-outline-secondary" name="status" value="{{ next }}">{{ statuses[next] }}<span class="visually-hidden"> {{ what }}</span></button>
+          </form>
+          {% endif %}
+          <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="{{ _("Weitere Aktionen für %(label)s", label=what) }}" title="{{ _("Weitere Aktionen") }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+            <div class="dropdown-menu dropdown-menu-end nw-menu">
+              <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#status-modal" data-action="{{ base }}/status{{ kept }}" data-values="{{ {"id": each.id|string, "status": each.status.value, "answer": each.answer or ""}|tojson|forceescape }}" data-texts="{{ {"what": what}|tojson|forceescape }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>{{ _("Status ändern …") }}</button>
+              {% if files[each.id] %}<a class="dropdown-item" href="{{ base }}/print.pdf?id={{ each.id }}" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i>{{ _("Stimme drucken") }}</a>{% endif %}
+              <form method="post" action="{{ base }}/{{ each.id }}/delete{{ kept }}" data-confirm="{{ _("Anfrage „%(what)s“ löschen?", what=what) }}">
+                {% include "_csrf.html" %}
+                <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>{{ _("Löschen") }}</button>
+              </form>
+            </div>
+          </div>
+        </span>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-printer" aria-hidden="true"></i>
+  {% if view.q or view.which.value != "pending" or view.page > 1 %}
+  <strong>{{ _("Keine Anfrage gefunden.") }}</strong>
+  <div class="nw-actions"><a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Filter zurücksetzen") }}</a></div>
+  {% else %}
+  <strong>{{ _("Niemand wartet auf Noten.") }}</strong>
+  <p>{{ _("Trag ein, was ein Musiker verloren hat. Mitglieder fragen auch selbst an: auf der Seite eines Notensatzes, in „Meine Mappe“ oder unter „Meine Notenanfragen“.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if view.page > 1 %}<a class="btn btn-outline-secondary" href="{{ base }}?{{ view.query(page=view.page - 1) }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=view.page, pages=pages) }}</span>
+  {% if view.page < pages %}<a class="btn btn-outline-secondary" href="{{ base }}?{{ view.query(page=view.page + 1) }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+
+{% call request_dialog(ctx, reasons, true) %}{{ typed_fields(ctx, instruments, own_parts, true) }}{% endcall %}
+
+{# One dialog for all rows, filled by dialog-fill.js #}
+<div class="modal fade" id="status-modal" tabindex="-1" aria-labelledby="status-title" aria-hidden="true" data-nw-fill>
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/status{{ kept }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="id" value="">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="status-title">{{ _("Status ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold" data-text="what"></p>
+        <div class="mb-3">
+          <label class="form-label" for="new-status">{{ _("Status") }}</label>
+          <select class="form-select" id="new-status" name="status">
+            {% for status, label in statuses.items() %}<option value="{{ status.value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="new-answer">{{ _("Nachricht") }}</label>
+          <textarea class="form-control" id="new-answer" name="answer" rows="2" maxlength="500" aria-describedby="new-answer-help"></textarea>
+          <p class="nw-hint nw-muted mb-0" id="new-answer-help">{{ _("Steht beim Musiker neben dem Status, z. B. wo die Noten liegen. Beim Ablehnen nötig.") }}</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

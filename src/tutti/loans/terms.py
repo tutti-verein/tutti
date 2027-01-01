@@ -298,8 +298,31 @@ def set_terms(db: Session, ctx: GroupContext, scope_key: str, text: str) -> str:
     if not ctx.can(scope.permission):
         raise PermissionError(scope.key)
     cleaned = clean_text(text)
+    before = terms_rows(db, ctx.group).get(scope.key)
+    former_id, former_text = (before.id, before.text) if before is not None else (None, "")
     store_terms(db, ctx.group, scope.key, cleaned, ctx.user.id, ctx.user.display_name)
+    if cleaned != former_text:
+        _record_change(db, ctx.group, scope.key, former_id)
     return cleaned
+
+
+def _record_change(db: Session, group: Group, scope: str, former_id: uuid.UUID | None) -> None:
+    """Tells in the change log of the group that the terms of a scope changed (#1458).
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param scope: Key of the scope.
+    :param former_id: Id of the row before, ``None`` when there was none.
+    """
+    # Imported here: the kinds of the core name the scopes of the modules
+    from tutti.history.core_kinds import TERMS_TABLE
+    from tutti.history.recorded import ONLY_CHANGED, record
+
+    query = select(LoanTerms.id).where(LoanTerms.group_id == group.id, LoanTerms.scope == scope)
+    row_id = former_id or db.scalar(query)
+    if row_id is not None:
+        changes = {"text": list(ONLY_CHANGED)}
+        record(db, TERMS_TABLE, row_id, group.id, "updated", name=scope, changes=changes)
 
 
 def slip_terms(

@@ -4,9 +4,10 @@
 ``Rules`` are what a template says ("mindestens die Hälfte der Mitglieder", online counts, simple
 majority, deciding vote of the chair, chair from the offices, lines to sign) and what a meeting
 copies when it is made: ``apply_rules`` writes them, so a later change of the template leaves
-old meetings as they were. ``quorum_of`` counts the members of the committee and who of them is
-there; ``suggested_chair`` names the chair who is present; ``decide`` proposes the result of a vote.
-Nothing here blocks anything: a decision without a quorum stays possible and is only marked.
+old meetings as they were. ``meetings.update_rules`` changes the copy of a planned meeting (#1449).
+``quorum_of`` counts the members of the committee and who of them is there; ``suggested_chair``
+names the chair who is present; ``decide`` proposes the result of a vote. Nothing here blocks
+anything: a decision without a quorum stays possible and is only marked.
 
 Members of the committee are the people holding a seat on the day of the meeting at an office that
 belongs to the committee (``CommitteeOffice.in_committee``), each person once, whatever number of
@@ -21,7 +22,8 @@ mode ``any`` of its template it is always quorate.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -34,6 +36,7 @@ from tutti.models import (
     CommitteeMeeting,
     CommitteeOffice,
     CommitteeSeat,
+    CommitteeTemplate,
     DecisionResult,
     Majority,
     MeetingKind,
@@ -115,6 +118,50 @@ def rules_of(source: Any) -> Rules:
     )
 
 
+def rules_for(kind: MeetingKind, rules: Rules) -> Rules:
+    """Fits rules to the kind of a meeting: a general meeting asks for no share of the members.
+
+    :param kind: Kind of the meeting that takes the rules over.
+    :param rules: Rules of the template or the meeting they come from.
+    :return: The rules, with the mode ``any`` for a general meeting (``require_open_quorum``).
+    """
+    if kind == MeetingKind.GENERAL_ASSEMBLY:
+        return replace(rules, quorum_mode=QuorumMode.ANY)
+    return rules
+
+
+def rules_from_template(meeting: CommitteeMeeting, template: CommitteeTemplate) -> Rules:
+    """Reads the rules of a template as a meeting takes them over later (#1449).
+
+    :param meeting: The meeting.
+    :param template: Its template.
+    :return: The rules fitted to the kind of the meeting. With the mode ``any`` the share has no
+        effect, then the meeting keeps its own, so nothing without a meaning counts as a change.
+    """
+    rules = rules_for(meeting.kind, rules_of(template))
+    if rules.quorum_mode != QuorumMode.ANY:
+        return rules
+    return replace(
+        rules,
+        quorum_numerator=meeting.quorum_numerator,
+        quorum_denominator=meeting.quorum_denominator,
+    )
+
+
+def recorded_rules(source: Any) -> dict[str, Any]:
+    """Reads the rules of a template or a meeting as the history compares them.
+
+    The share of the quorum is one entry ``1/2``, so a change reads "1/2 → 2/3" even when only
+    the numerator or only the denominator changed.
+
+    :param source: ``CommitteeTemplate`` or ``CommitteeMeeting``.
+    :return: Values by the names of ``history.RULE_LABELS``.
+    """
+    values = {name: getattr(source, name) for name in RULE_FIELDS}
+    share = f"{values.pop('quorum_numerator')}/{values.pop('quorum_denominator')}"
+    return {**values, "quorum_share": share}
+
+
 def apply_rules(target: Any, rules: Rules) -> None:
     """Writes rules into a template or a meeting; the caller has checked them.
 
@@ -175,7 +222,7 @@ def require_open_quorum(kind: MeetingKind, rules: Rules) -> None:
         )
 
 
-def person_key(membership_id: uuid.UUID | None, name: str | None) -> str | None:
+def person_key(membership_id: uuid.UUID | str | None, name: str | None) -> str | None:
     """Tells which person an entry belongs to, a member or a free-text name.
 
     :param membership_id: Membership of the group.
@@ -212,6 +259,19 @@ def seats_on_day(db: Session, meeting: CommitteeMeeting) -> list[tuple[Committee
 
     :param db: Database session.
     :param meeting: The meeting.
+    :return: ``(seat, office is chair, order of the office)`` per seat, see ``committee_seats``.
+    """
+    return committee_seats(db, meeting.group_id, meeting.day)
+
+
+def committee_seats(
+    db: Session, group_id: uuid.UUID, day: date
+) -> list[tuple[CommitteeSeat, bool, int]]:
+    """Lists the seats that count as membership of the committee on a day.
+
+    :param db: Database session.
+    :param group_id: Group of the committee.
+    :param day: The day asked for.
     :return: ``(seat, office is chair, order of the office)`` per seat; every seat of a group
         without offices, otherwise the seats at offices that belong to the committee.
     """
@@ -219,7 +279,7 @@ def seats_on_day(db: Session, meeting: CommitteeMeeting) -> list[tuple[Committee
         db.scalar(
             select(func.count())
             .select_from(CommitteeOffice)
-            .where(CommitteeOffice.group_id == meeting.group_id)
+            .where(CommitteeOffice.group_id == group_id)
         )
         or 0
     ) > 0
@@ -227,9 +287,9 @@ def seats_on_day(db: Session, meeting: CommitteeMeeting) -> list[tuple[Committee
         select(CommitteeSeat, CommitteeOffice.is_chair, CommitteeOffice.position)
         .outerjoin(CommitteeOffice, CommitteeOffice.id == CommitteeSeat.office_id)
         .where(
-            CommitteeSeat.group_id == meeting.group_id,
-            or_(CommitteeSeat.active_from.is_(None), CommitteeSeat.active_from <= meeting.day),
-            or_(CommitteeSeat.active_to.is_(None), CommitteeSeat.active_to >= meeting.day),
+            CommitteeSeat.group_id == group_id,
+            or_(CommitteeSeat.active_from.is_(None), CommitteeSeat.active_from <= day),
+            or_(CommitteeSeat.active_to.is_(None), CommitteeSeat.active_to >= day),
         )
         .order_by(
             CommitteeOffice.position,

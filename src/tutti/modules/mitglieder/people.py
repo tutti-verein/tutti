@@ -43,6 +43,7 @@ from tutti.models import (
     PaymentMethod,
     RegisterAreaPeriod,
     RegisterBankAccount,
+    RegisterConsent,
     RegisterContact,
     RegisterCreditor,
     RegisterFeeCharge,
@@ -63,7 +64,11 @@ from tutti.models import (
 )
 from tutti.modules.mitglieder import fields as custom_fields
 from tutti.modules.mitglieder.access import account_scope
-from tutti.modules.mitglieder.active_years import ActiveYears, active_years_by_person
+from tutti.modules.mitglieder.active_years import (
+    ActiveYears,
+    active_years_by_person,
+    yearly_day,
+)
 from tutti.modules.mitglieder.consents import granted_ids
 from tutti.modules.mitglieder.elsewhere import (
     ElsewhereError,
@@ -187,6 +192,9 @@ class PeopleFilter:
         the direct debit they pay by. The caller checks the right to see the mandate.
     :param former: Also people whose running status on the day is "Ausgetreten" or "Verstorben"
         (#724); without it they are left out, unless a status filter asks for them.
+    :param age_from: Only people at least this old on the day, for the lists of the club (#1439).
+    :param age_to: Only people at most this old on the day.
+    :param birth_month: Only people born in this month who agreed to be listed with their birthday.
     :param on: The day for the filters and the columns; today when ``None``.
     :param sort: One of ``SORTS``, a leading ``-`` reverses.
     :param page: Page from 1.
@@ -203,6 +211,9 @@ class PeopleFilter:
     unguarded: bool = False
     incomplete: Incomplete | None = None
     former: bool = False
+    age_from: int | None = None
+    age_to: int | None = None
+    birth_month: int | None = None
     on: date | None = None
     sort: str = "number"
     page: int = 1
@@ -490,6 +501,20 @@ def _filtered(
         query = query.where(unguarded_minor_clause(on))
     if flt.incomplete is not None:
         query = query.where(_incomplete_clause(flt.incomplete, on))
+    # Who is n years old was born on or before this day n years ago, as in ``age_on``
+    if flt.age_from is not None:
+        query = query.where(RegisterPerson.birth_date <= yearly_day(on, on.year - flt.age_from))
+    if flt.age_to is not None:
+        query = query.where(RegisterPerson.birth_date > yearly_day(on, on.year - flt.age_to - 1))
+    if flt.birth_month is not None:
+        query = query.where(
+            func.extract("month", RegisterPerson.birth_date) == flt.birth_month,
+            exists().where(
+                RegisterConsent.person_id == RegisterPerson.id,
+                RegisterConsent.kind == ConsentKind.BIRTHDAY,
+                RegisterConsent.granted.is_(True),
+            ),
+        )
     if not flt.former and flt.status_id is None:
         query = query.where(
             ~exists().where(
@@ -552,13 +577,13 @@ def _ordered(query: Select[Any], sort: str, on: date) -> Select[Any]:
     return query.order_by(*ordering, person.id)
 
 
-def _running_values(
+def running_values(
     db: Session, model: type, person_ids: Sequence[uuid.UUID], on: date
 ) -> dict[uuid.UUID, list[ValueRef]]:
     """Loads the values running on a day for several people with one query.
 
     :param db: Database session.
-    :param model: Status or area period model.
+    :param model: Status, area or function period model.
     :param person_ids: People of the page.
     :param on: The day.
     :return: Per person the running values in the order of the value list (main status first).
@@ -621,8 +646,8 @@ def list_people(
         )
     )
     ids = [person.id for person in people]
-    statuses = _running_values(db, RegisterStatusPeriod, ids, on)
-    areas = _running_values(db, RegisterAreaPeriod, ids, on)
+    statuses = running_values(db, RegisterStatusPeriod, ids, on)
+    areas = running_values(db, RegisterAreaPeriod, ids, on)
     shown_birthdays = granted_ids(db, ids, ConsentKind.BIRTHDAY)
     photos = photo_views(db, people, sees_all=can_edit)
     unguarded = people_without_guardian(db, ids)
@@ -753,7 +778,7 @@ def person_sheets(
     areas = _periods(db, RegisterAreaPeriod, ids, day)
     functions = _periods(db, RegisterFunctionPeriod, ids, day)
     instruments = _instruments(db, ids, day)
-    running = _running_values(db, RegisterStatusPeriod, ids, day)
+    running = running_values(db, RegisterStatusPeriod, ids, day)
     years = active_years_by_person(db, ids, day)
     minors = {person.id for person in people if is_minor(person, day)}
     unguarded = people_without_guardian(db, list(minors))

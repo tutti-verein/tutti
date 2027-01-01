@@ -1,6 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The lists of the card index to choose from (lists_index in list_routes.py, #723). Receives ``ctx``, ``kinds`` (key to
-   label), ``descriptions`` (key to a sentence) and ``base`` (path of the lists). #}
+   label), ``descriptions`` (key to a sentence), ``base`` (path of the lists), ``own_lists`` (RegisterOwnList: what the
+   club made itself, #1439), ``can_write`` and ``forms`` (fee_entities.Entity: each has
+   its own declaration of joining to print, #1429). #}
 {% extends "group_base.html" %}
 {% set page_title = _("Listen") %}
 {% block content %}
@@ -9,10 +11,33 @@
     <h1>{{ _("Listen") }}</h1>
     <p>{{ _("Listen für Einladungen, Gratulationen und Meldungen, als Seite, PDF und CSV. Einwilligungen und Weitergabe-Stufen gelten.") }}</p>
   </div>
+  {% if can_write %}
   <div class="nw-actions">
-    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/register/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Zur Mitgliederliste") }}</a>
+    <a class="btn btn-primary" href="{{ base }}/own/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Liste") }}</a>
   </div>
+  {% endif %}
 </div>
+{% if own_lists or can_write %}
+<section class="nw-section" aria-labelledby="own-heading">
+  <h2 id="own-heading">{{ _("Eigene Listen") }}</h2>
+  {% if own_lists %}
+  <ul class="nw-list">
+    {% for own in own_lists %}
+    <li>
+      <a href="{{ base }}/own/{{ own.id }}">
+        <span class="nw-grow"><strong>{{ own.name }}</strong>{% if own.description %}<small>{{ own.description }}</small>{% endif %}</span>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Was ihr regelmäßig braucht, zum Beispiel eine Teilnehmerliste mit Spalte für die Unterschrift, stellst du einmal zusammen und öffnest es immer mit dem aktuellen Stand.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+<section class="nw-section" aria-labelledby="ready-heading">
+<h2 id="ready-heading">{{ _("Fertige Listen") }}</h2>
 <ul class="nw-list">
   {% for key, label in kinds.items() %}
   <li>
@@ -23,4 +48,18 @@
   </li>
   {% endfor %}
 </ul>
+</section>
+<section class="nw-section" aria-labelledby="forms-heading">
+  <h2 id="forms-heading">{{ _("Formulare zum Ausdrucken") }}</h2>
+  <ul class="nw-list">
+    {% for entity in forms %}
+    <li>
+      <a href="/g/{{ ctx.group.slug }}/register/joining-forms/{{ entity.id }}/form.pdf" target="_blank" rel="noopener">
+        <span class="nw-grow"><strong>{{ _("Beitrittserklärung") }}</strong><small>{{ entity.name }}</small></span>
+        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endblock %}

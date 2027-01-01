@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -238,11 +238,17 @@ def set_list(
     """
     checked = clean_values(_kind(kind), values, field)
     if not checked:
-        db.execute(
-            delete(ValueList).where(
-                ValueList.group_id == group_id, ValueList.kind == kind, ValueList.scope == scope
-            )
+        stored = db.scalar(
+            select(ValueList)
+            .where(ValueList.group_id == group_id, ValueList.kind == kind, ValueList.scope == scope)
+            .with_for_update()
         )
+        if stored is not None:
+            # Emptied first: the change log tells which values went (#1458)
+            stored.values = []
+            db.flush()
+            db.delete(stored)
+            db.flush()
         return []
     row = _locked_row(db, group_id, kind, scope)
     row.values = checked

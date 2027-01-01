@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON routes of the honours of the card index below ``/api/v1/g/{slug}/register`` (#717).
 
-Three routers. The **catalogue** (``/honour-catalog``) is the list of honours the club hands out:
+Four routers. The **catalogue** (``/honour-catalog``) is the list of honours the club hands out:
 reading needs the read right (the registry checks it), changing it needs
 ``mitglieder.einrichten``. The **honours of a person** (``/people/{id}/honours``) are listed with
 the read right and entered, changed, removed and given a certificate with ``mitglieder.bearbeiten``.
 The **honours falling due** (``/honours/due?year=``) list who reaches an honour on 31 December of
 the year; ``plan``, ``award`` and ``unplan`` act on a selection of ``(person, honour)`` pairs in
 one step (``mitglieder.bearbeiten``), ``topic`` hands the honours of the year to the committee
-(#960) and ``due.csv`` is the order list as a download. A person,
+(#960) and ``due.csv`` is the order list as a download. The **settings** (``/honour-settings``) are
+the rules of the club above the single honour (#1440, #1442), read like the catalogue and changed
+with ``mitglieder.einrichten``. A person,
 honour or entry of another club answers 404, a name already used or an honour already held 409,
 bad input 422.
 """
 
 import uuid
+from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
@@ -37,6 +40,7 @@ from tutti.modules.mitglieder.access import (
     ApiRegisterWriteAccess,
     account_scope,
 )
+from tutti.modules.mitglieder.honour_settings import honour_settings, set_honour_settings
 from tutti.modules.mitglieder.people import RegisterPersonError, find_person
 from tutti.quotas.guard import api_error
 from tutti.quotas.usage import QuotaExceededError
@@ -49,6 +53,37 @@ person_router = APIRouter(
     prefix="/api/v1/g/{slug}/register/people/{person_id}/honours", tags=["register"]
 )
 due_router = APIRouter(prefix="/api/v1/g/{slug}/register/honours", tags=["register"])
+# More functions than a value list has
+MAX_OFFICES = 200
+settings_router = APIRouter(prefix="/api/v1/g/{slug}/register/honour-settings", tags=["register"])
+
+
+class HonourConditionOut(ResponseModel):
+    """One condition of an honour, one of them is enough."""
+
+    member_years: int = Field(description="Full years of membership it asks for")
+    office_years: int = Field(
+        description="Full years in the functions of `offices` it asks for as well, 0 for none"
+    )
+
+
+class HonourOfficeOut(ResponseModel):
+    """A function whose years count for an honour."""
+
+    id: uuid.UUID
+    name: str
+
+
+class HonourConditionIn(RequestModel):
+    """One condition of an honour, one of them is enough."""
+
+    member_years: int = Field(ge=1, le=service.MAX_YEARS)
+    office_years: int = Field(
+        0,
+        ge=0,
+        le=service.MAX_YEARS,
+        description="Years in the functions of `office_value_ids`, 0 when none are needed",
+    )
 
 
 class HonourOut(ResponseModel):
@@ -59,11 +94,15 @@ class HonourOut(ResponseModel):
     issuer: HonourIssuer = Field(description="`verband`, `verein` or `kreis`")
     basis: HonourBasis = Field(
         description="What the years count: `active_years`, `member_years`, `function_years`, "
-        "`supporting_years`, `total_years` or `none` (no rule, the honour never falls due)"
+        "`supporting_years`, `total_years`, `conditions` (one of several conditions is enough) or "
+        "`none` (no rule, the honour never falls due)"
     )
-    years: int | None = Field(description="Full years to reach, `null` without a rule")
+    years: int | None = Field(
+        description="Full years to reach, `null` without a rule and with `conditions`"
+    )
     function_value_id: uuid.UUID | None = Field(
-        description="Function of a `function_years` rule, `null` for any function"
+        description="The function of a `function_years` rule that counts exactly one, `null` for "
+        "any function and for several ones (`offices`, #1454)"
     )
     function_name: OptionalText = Field(description="Name of that function, `null` without one")
     min_active_years: int = Field(
@@ -72,6 +111,21 @@ class HonourOut(ResponseModel):
     max_years_after_end: int | None = Field(
         description="How many years before the day of reckoning the counted time may have ended, "
         "`null` without a limit"
+    )
+    own_club_only: bool = Field(
+        description="Statuses with `other_club` do not count, neither for `years` nor for "
+        "`min_active_years` (#1440)"
+    )
+    conditions: list[HonourConditionOut] = Field(
+        description="Only with the basis `conditions`, otherwise empty (#1441)"
+    )
+    offices: list[HonourOfficeOut] = Field(
+        description="The functions whose years count, overlaps once: all of a `function_years` "
+        "rule (empty for any function, #1454) or those for `office_years` (#1441)"
+    )
+    grants_honorary: bool = Field(
+        description="The honour is the honorary membership: honorary members are not suggested "
+        "for it (#1441)"
     )
     position: int = Field(description="Place in the catalogue, the first is 0")
     archived: bool = Field(description="An archived honour is no longer offered or computed")
@@ -86,7 +140,9 @@ class HonourIn(RequestModel):
     basis: HonourBasis = HonourBasis.NONE
     years: int | None = Field(None, ge=1, le=service.MAX_YEARS, description="Required with a rule")
     function_value_id: uuid.UUID | None = Field(
-        None, description="Only with `function_years`: id of a function from `/register/values`"
+        None,
+        description="Only with `function_years`: id of the only function that counts, from "
+        "`/register/values`; several ones go into `office_value_ids`",
     )
     min_active_years: int = Field(
         0,
@@ -101,6 +157,23 @@ class HonourIn(RequestModel):
         description="Only with a rule: how many years the end of the counted time may lie back, "
         "`null` without a limit",
     )
+    own_club_only: bool = Field(
+        False,
+        description="Leave out the time in another club; only with `active_years`, "
+        "`member_years`, `supporting_years`, `total_years` or `conditions`",
+    )
+    conditions: list[HonourConditionIn] = Field(
+        [],
+        max_length=service.MAX_CONDITIONS,
+        description="Required with `conditions` and only there, `years` stays empty then",
+    )
+    office_value_ids: list[uuid.UUID] = Field(
+        [],
+        max_length=MAX_OFFICES,
+        description="Only with `function_years` (their years count together, empty for any "
+        "function, #1454) or `conditions` (for `office_years`): functions from `/register/values`",
+    )
+    grants_honorary: bool = Field(False, description="The honour is the honorary membership")
 
 
 class HonourPatch(RequestModel):
@@ -110,9 +183,21 @@ class HonourPatch(RequestModel):
     issuer: Omittable[HonourIssuer] = None
     basis: Omittable[HonourBasis] = None
     years: int | None = Field(None, ge=1, le=service.MAX_YEARS)
-    function_value_id: uuid.UUID | None = None
+    function_value_id: uuid.UUID | None = Field(
+        None,
+        description="Replaces all functions of a `function_years` rule by this one; `null` takes "
+        "away a single one and leaves several ones (#1454)",
+    )
     min_active_years: Omittable[int] = Field(None, ge=0, le=service.MAX_YEARS)
     max_years_after_end: int | None = Field(None, ge=1, le=service.MAX_YEARS)
+    own_club_only: Omittable[bool] = None
+    conditions: Omittable[
+        Annotated[list[HonourConditionIn], Field(max_length=service.MAX_CONDITIONS)]
+    ] = Field(None, description="Replaces all conditions")
+    office_value_ids: Omittable[Annotated[list[uuid.UUID], Field(max_length=MAX_OFFICES)]] = Field(
+        None, description="Replaces all functions, also the one of `function_value_id`"
+    )
+    grants_honorary: Omittable[bool] = None
     archived: Omittable[bool] = None
 
 
@@ -197,6 +282,17 @@ class HonourDueOut(ResponseModel):
     incomplete: bool = Field(
         description="A period that counts has no start day, so the real time is longer"
     )
+    condition: HonourConditionOut | None = Field(
+        description="The first condition the person meets, `null` for another basis (#1441)"
+    )
+    office_years_exact: Decimal | None = Field(
+        description="Years in the functions of the honour with one decimal, `null` when it counts "
+        "none (#1441)"
+    )
+    function_names: list[str] = Field(
+        description="Functions the years of a `function_years` rule come from, the one held first "
+        "in front, otherwise empty (#1454)"
+    )
 
 
 class HonourPlannedOut(ResponseModel):
@@ -211,6 +307,11 @@ class HonourPlannedOut(ResponseModel):
     issuer: HonourIssuer
     year: int
     occasion: OptionalText
+    honorary_member: bool = Field(
+        description="The person is an honorary member by now and gets no further honours of the "
+        "club (`honorary_ends_club_honours` of the settings); the plan stays until somebody "
+        "removes it (#1442)"
+    )
 
 
 class HonourDueListOut(ResponseModel):
@@ -222,6 +323,27 @@ class HonourDueListOut(ResponseModel):
         description="People who reach an honour they neither hold nor have planned"
     )
     planned: list[HonourPlannedOut] = Field(description="Honours planned for the year")
+
+
+class HonourSettingsOut(ResponseModel):
+    """The rules of the club that stand above the single honour."""
+
+    active_covers_supporting: bool = Field(
+        description="An awarded honour with `active_years` stands for the steps with "
+        "`supporting_years` and `total_years` of the same issuer up to the same number of years "
+        "(#1440)"
+    )
+    honorary_ends_club_honours: bool = Field(
+        description="Honorary members get no further honours of the issuer `verein`, as soon as "
+        "the status is entered; those of `verband` and `kreis` still fall due (#1442)"
+    )
+
+
+class HonourSettingsPatch(RequestModel):
+    """Changes of the settings; fields left out stay."""
+
+    active_covers_supporting: Omittable[bool] = None
+    honorary_ends_club_honours: Omittable[bool] = None
 
 
 class HonourPairIn(RequestModel):
@@ -279,6 +401,26 @@ def refuse(error: service.RegisterHonourError | RegisterPersonError) -> HTTPExce
     return refusal(error.status, error)
 
 
+def condition_out(condition: service.Condition) -> HonourConditionOut:
+    """Builds the answer for a condition.
+
+    :param condition: The condition of the honour.
+    :return: The API model.
+    """
+    return HonourConditionOut(
+        member_years=condition.member_years, office_years=condition.office_years
+    )
+
+
+def conditions_in(given: list[HonourConditionIn]) -> list[service.Condition]:
+    """Reads the conditions of a body.
+
+    :param given: The conditions as sent.
+    :return: The conditions as the service takes them.
+    """
+    return [service.Condition(each.member_years, each.office_years) for each in given]
+
+
 def honour_out(row: service.HonourRow) -> HonourOut:
     """Builds the answer for a catalogue entry.
 
@@ -296,6 +438,10 @@ def honour_out(row: service.HonourRow) -> HonourOut:
         function_name=row.function_name,
         min_active_years=honour.min_active_years,
         max_years_after_end=honour.max_years_after_end,
+        own_club_only=honour.own_club_only,
+        conditions=[condition_out(each) for each in service.conditions_of(honour)],
+        offices=[HonourOfficeOut(id=value_id, name=name) for value_id, name in row.offices],
+        grants_honorary=honour.grants_honorary,
         position=honour.position,
         archived=honour.archived,
         usage=row.usage,
@@ -368,7 +514,12 @@ def due_out(result: service.DueResult, db: Session, account_id: uuid.UUID) -> Ho
                 years_exact=Decimal(str(e.years_display)),
                 since=e.since,
                 joined=e.joined,
-                incomplete=e.incomplete,
+                incomplete=e.unknown_start,
+                condition=condition_out(e.condition) if e.condition else None,
+                office_years_exact=(
+                    None if e.office_display is None else Decimal(str(e.office_display))
+                ),
+                function_names=list(e.functions),
             )
             for e in result.due
         ],
@@ -383,6 +534,7 @@ def due_out(result: service.DueResult, db: Session, account_id: uuid.UUID) -> Ho
                 issuer=e.honour.issuer,
                 year=e.entry.year or result.year,
                 occasion=e.entry.occasion,
+                honorary_member=e.entry.id in result.settled,
             )
             for e in result.planned
         ],
@@ -402,6 +554,36 @@ def get_person(ctx: ApiGroupAccess, db: DbSession, person_id: uuid.UUID) -> Regi
         return find_person(db, account_scope(ctx), person_id)
     except RegisterPersonError as error:
         raise refuse(error) from error
+
+
+# ---- settings -----------------------------------------------------------------------------
+
+
+@settings_router.get("", response_model=HonourSettingsOut)
+def get_honour_settings(ctx: ApiGroupAccess, db: DbSession) -> HonourSettingsOut:
+    """Reads the rules of the club that stand above the single honour.
+
+    :param ctx: Group context; the registry has checked the module switch and the read right.
+    :param db: Database session.
+    :return: The settings, both off for a club that never set them.
+    """
+    return HonourSettingsOut(**asdict(honour_settings(db, account_scope(ctx))))
+
+
+@settings_router.patch("", response_model=HonourSettingsOut)
+def patch_honour_settings(
+    ctx: ApiRegisterSetupAccess, db: DbSession, body: HonourSettingsPatch
+) -> HonourSettingsOut:
+    """Changes the rules of the club; honours that are awarded or planned stay.
+
+    :param ctx: Group context with ``mitglieder.einrichten``.
+    :param db: Database session.
+    :param body: The settings to change.
+    :return: The stored settings.
+    """
+    stored = set_honour_settings(db, account_scope(ctx), **body.model_dump())
+    db.commit()
+    return HonourSettingsOut(**asdict(stored))
 
 
 # ---- catalogue ----------------------------------------------------------------------------
@@ -440,6 +622,10 @@ def post_honour(ctx: ApiRegisterSetupAccess, db: DbSession, body: HonourIn) -> H
             function_value_id=body.function_value_id,
             min_active_years=body.min_active_years,
             max_years_after_end=body.max_years_after_end,
+            own_club_only=body.own_club_only,
+            conditions=conditions_in(body.conditions),
+            office_value_ids=body.office_value_ids,
+            grants_honorary=body.grants_honorary,
         )
     except service.RegisterHonourError as error:
         db.rollback()
@@ -510,7 +696,10 @@ def patch_honour(
     """
     try:
         honour = service.find_honour(db, account_scope(ctx), honour_id)
-        service.update_honour(db, honour, body.model_dump(exclude_unset=True))
+        changes = body.model_dump(exclude_unset=True)
+        if body.conditions is not None:
+            changes["conditions"] = conditions_in(body.conditions)
+        service.update_honour(db, honour, changes)
     except service.RegisterHonourError as error:
         db.rollback()
         raise refuse(error) from error

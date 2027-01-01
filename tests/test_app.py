@@ -3,6 +3,7 @@
 
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -14,22 +15,33 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import (
     Column,
+    Connection,
     Engine,
     PrimaryKeyConstraint,
     Table,
     UniqueConstraint,
     create_engine,
+    event,
+    func,
+    select,
     text,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from tests.conftest import recreate_database
 from tutti import db as database
 from tutti.main import resolve_routes
 from tutti.models import Base
-from tutti.schema import begin_migration
+from tutti.schema import MIGRATION_LOCK, begin_migration, take_migration_lock
 
 REPOSITORY_ROOT = Path(__file__).parent.parent
+# Processes that wait for the lock of the migrations of this database
+WAITING = text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+    "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
 
 
 def test_health_reports_ok(client: TestClient) -> None:
@@ -130,10 +142,6 @@ def test_a_migration_waits_for_the_one_that_runs(
     migrated_engine: Engine, database_url: str
 ) -> None:
     """Of two containers that start at once the second finds nothing left to do (#1097)."""
-    waiting = text(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
-        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
-    )
     config = alembic_config(database_url)
     head = ScriptDirectory.from_config(config).get_revision("head")
     revision = text("UPDATE alembic_version SET version_num = :revision")
@@ -154,7 +162,7 @@ def test_a_migration_waits_for_the_one_that_runs(
             begin_migration(first)
             second.start()
             deadline = time.monotonic() + 10
-            while not (seen := first.scalar(waiting)) and time.monotonic() < deadline:
+            while not (seen := first.scalar(WAITING)) and time.monotonic() < deadline:
                 time.sleep(0.02)
             # What the first one did. Had the second read the revision before it waited, it would
             # now run the last migration again and fail
@@ -167,6 +175,119 @@ def test_a_migration_waits_for_the_one_that_runs(
 
     assert seen == 1 and not second.is_alive()
     assert failures == []
+
+
+@pytest.fixture
+def empty_database(database_url: str) -> Iterator[str]:
+    """Creates a database without a schema, as a new installation finds it.
+
+    :param database_url: URL of the test database; the empty one gets a suffix.
+    :return: Iterator yielding the URL, the database is dropped afterwards.
+    """
+    url = make_url(database_url)
+    name = f"{url.database}_empty"
+    empty = url.set(database=name).render_as_string(hide_password=False)
+    recreate_database(empty)
+    yield empty
+    maintenance = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with maintenance.connect() as connection:
+        connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    maintenance.dispose()
+
+
+def test_a_new_installation_commits_every_migration(empty_database: str) -> None:
+    """No transaction holds the locks of all tables, the ones of an update stay together (#1393)."""
+    seen: list[str] = []
+    free: list[bool] = []
+    other = create_engine(empty_database)
+
+    def note_commit(connection: Connection) -> None:
+        """Notes the revision a transaction leaves behind and whether others could migrate now.
+
+        :param connection: The connection that commits.
+        """
+        known = "SELECT to_regclass('alembic_version') IS NOT NULL"
+        if connection.exec_driver_sql(known).scalar_one():
+            version = "SELECT version_num FROM alembic_version"
+            seen.extend(connection.exec_driver_sql(version).scalars())
+            with other.connect() as second:
+                free.append(second.scalar(select(func.pg_try_advisory_xact_lock(MIGRATION_LOCK))))
+
+    config = alembic_config(empty_database)
+    event.listen(Engine, "commit", note_commit)
+    try:
+        command.upgrade(config, "0004")
+        fresh = list(dict.fromkeys(seen))
+        # The last commit is the one that gives the lock back
+        during = free[:-1]
+        seen.clear()
+        command.upgrade(config, "0006")
+    finally:
+        event.remove(Engine, "commit", note_commit)
+        other.dispose()
+
+    assert fresh == ["0001", "0002", "0003", "0004"]
+    assert during and not any(during)
+    assert seen == ["0006"]
+
+
+def test_an_interrupted_installation_goes_on_with_the_next_start(empty_database: str) -> None:
+    """The migrations that finished stay, the next start runs the rest (#1393)."""
+
+    def stop(connection: Connection) -> None:
+        """Ends the first start in the middle, like a container that is stopped.
+
+        :param connection: The connection that commits.
+        :raises KeyboardInterrupt: With the third migration.
+        """
+        known = "SELECT to_regclass('alembic_version') IS NOT NULL"
+        if connection.exec_driver_sql(known).scalar_one():
+            version = "SELECT version_num FROM alembic_version"
+            if connection.exec_driver_sql(version).scalar_one_or_none() == "0003":
+                raise KeyboardInterrupt
+
+    config = alembic_config(empty_database)
+    engine = create_engine(empty_database)
+    revision = text("SELECT version_num FROM alembic_version")
+    event.listen(Engine, "commit", stop)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            command.upgrade(config, "0004")
+    finally:
+        event.remove(Engine, "commit", stop)
+    try:
+        with engine.connect() as connection:
+            left = connection.scalar(revision)
+        command.upgrade(config, "0004")
+        with engine.connect() as connection:
+            done = connection.scalar(revision)
+    finally:
+        engine.dispose()
+
+    assert (left, done) == ("0002", "0004")
+
+
+def test_a_new_installation_waits_for_the_one_that_runs(empty_database: str) -> None:
+    """Of two containers that start with an empty database only one builds it (#1393)."""
+    config = alembic_config(empty_database)
+    engine = create_engine(empty_database)
+    second = threading.Thread(target=command.upgrade, args=(config, "0002"))
+    try:
+        with engine.begin() as first:
+            take_migration_lock(first)
+            second.start()
+            deadline = time.monotonic() + 10
+            while not (seen := first.scalar(WAITING)) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            tables = first.scalar(text("SELECT to_regclass('alembic_version')"))
+        second.join(timeout=20)
+        with engine.connect() as connection:
+            revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
+    finally:
+        engine.dispose()
+
+    assert seen == 1 and tables is None
+    assert not second.is_alive() and revision == "0002"
 
 
 def test_a_migration_does_not_wait_long_for_a_table(migrated_engine: Engine) -> None:

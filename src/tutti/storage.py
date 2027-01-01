@@ -221,6 +221,16 @@ def committee_file_key(group_id: uuid.UUID, meeting_id: uuid.UUID, stored_name: 
     return f"{committee_meeting_prefix(group_id, meeting_id)}/{stored_name}"
 
 
+def committee_letter_file_key(group_id: uuid.UUID, stored_name: str) -> str:
+    """Builds the key of the PDF of a sent letter (#1433).
+
+    :param group_id: Group of the letter.
+    :param stored_name: Generated name of the file.
+    :return: Key ``<group_id>/ausschuss/letters/<stored_name>``.
+    """
+    return f"{group_id}/ausschuss/letters/{stored_name}"
+
+
 def accounting_document_prefix(account_id: uuid.UUID, year: int) -> str:
     """Builds the key prefix of the receipts of the books of an account (#692).
 

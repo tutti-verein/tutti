@@ -52,6 +52,7 @@ from tutti.models import (
     HonourBasis,
     HonourState,
     Instrument,
+    ListColumnKind,
     ObjectEvent,
     PaymentMethod,
     PlanningPerson,
@@ -71,6 +72,8 @@ from tutti.models import (
     RegisterHonour,
     RegisterInstrument,
     RegisterMandate,
+    RegisterOwnList,
+    RegisterOwnListColumn,
     RegisterPerson,
     RegisterPersonHonour,
     RegisterPersonQualification,
@@ -85,7 +88,9 @@ from tutti.modules import switch_modules
 from tutti.modules.mitglieder import fee_preview, fee_runs, transfer_import
 from tutti.modules.mitglieder.erasure import due_people
 from tutti.modules.mitglieder.history import PERSON_KIND
-from tutti.modules.mitglieder.honours import certificate_key
+from tutti.modules.mitglieder.honours import certificate_key, chosen_functions, create_honour
+from tutti.modules.mitglieder.own_list_table import build_table
+from tutti.modules.mitglieder.own_lists import ListViewer
 from tutti.modules.mitglieder.photos import photo_key
 from tutti.modules.mitglieder.qualifications import proof_key
 from tutti.modules.mitglieder.register import DEFAULT_STATUSES
@@ -194,6 +199,27 @@ def club(db_session: Session, settings: Settings) -> Club:
     )
     instrument = Instrument(name="Alphorn in Fis", sort_order=900)
     db.add_all([field, honour, instrument])
+    db.flush()
+    db.add(
+        RegisterOwnList(
+            account_id=account.id,
+            name="Alphörner",
+            function_id=function.id,
+            function_name=function.name,
+            instrument_id=instrument.id,
+            instrument_name=instrument.name,
+            field_id=field.id,
+            field_name=field.name,
+            field_value="M",
+            age_from=10,
+            sort="-age",
+            columns=[
+                RegisterOwnListColumn(
+                    account_id=account.id, kind=ListColumnKind.FIELD, field_id=field.id
+                )
+            ],
+        )
+    )
     db.flush()
     give_area(db, mother, groups[1], date(2001, 1, 1))
     certificate = RegisterPersonHonour(
@@ -374,6 +400,11 @@ def test_the_card_index_comes_along_with_new_ids(club: Club) -> None:
     assert (mother.birth_date, mother.memo, mother.user_id) == (date(1880, 2, 3), "Notiz", None)
     assert {mother.change_seq, child.change_seq} == {1, 2}
     assert club.db.get_one(Account, account.id).register_change_seq == 2
+    own = only(club.db, RegisterOwnList, account)
+    field = only(club.db, RegisterField, account)
+    assert own.function_id == only(club.db, RegisterHonour, account).function_value_id
+    assert own.field_id == own.columns[0].field_id == field.id and own.columns[0].list_id == own.id
+    assert build_table(club.db, own, ListViewer(True, True)).rows == (("M",),)
     relation = only(club.db, RegisterRelation, account)
     assert (relation.person_a_id, relation.person_b_id) == (mother.id, child.id)
     bank = only(club.db, RegisterBankAccount, account)
@@ -384,11 +415,39 @@ def test_the_card_index_comes_along_with_new_ids(club: Club) -> None:
     assert register_data(club.db, club.groups[0].account_id)["tables"] == (before["tables"])
 
 
+def test_an_honour_for_several_functions_keeps_them(club: Club) -> None:
+    """The chosen functions lead to the values of the new club (#1454)."""
+    account = club.groups[0].account
+    functions = club.db.scalars(
+        select(RegisterValue)
+        .where(RegisterValue.account_id == account.id, RegisterValue.kind == ValueKind.FUNCTION)
+        .order_by(RegisterValue.name)
+        .limit(2)
+    ).all()
+    create_honour(
+        club.db,
+        account.id,
+        "Verdienstnadel",
+        basis=HonourBasis.FUNCTION_YEARS,
+        years=10,
+        office_value_ids=[value.id for value in functions],
+    )
+    club.db.commit()
+
+    new, _notes = moved(club)
+
+    stored = only(club.db, RegisterHonour, new, name="Verdienstnadel")
+    values = [club.db.get(RegisterValue, each) for each in chosen_functions(stored)]
+    assert {value.account_id for value in values} == {new.id}
+    assert sorted(value.name for value in values) == [value.name for value in functions]
+
+
 def test_the_mandates_and_creditor_data_of_an_association_travel(club: Club) -> None:
     """A further legal entity keeps its fee kind, account and mandates, in its new books (#1391)."""
     db, old = club.db, club.groups[0].account
     books_id = add_friends(db, club.settings, old.id)
     db.get_one(RegisterCreditor, books_id).honorary_exempt = True
+    db.get_one(RegisterCreditor, books_id).joining_form = {"note": "Eigener Text"}
     db.add_all(
         [
             RegisterFeeKind(
@@ -417,6 +476,8 @@ def test_the_mandates_and_creditor_data_of_an_association_travel(club: Club) -> 
     assert creditor.books_id == mandate.books_id == books.id
     # Honorary members stay free of its fees (#1409)
     assert creditor.honorary_exempt
+    # So do the texts of its declaration of joining (#1429)
+    assert creditor.joining_form == {"note": "Eigener Text"}
     assert only(db, RegisterFeeKind, account).accounting_books_id == books.id
     assert data_crypto.decrypt(club.settings, creditor.iban_token) == OTHER_IBAN
     assert (mandate.mandate_reference, mandate.mandate_date) == ("FV-8", date(2025, 2, 1))
@@ -658,6 +719,9 @@ def test_an_unknown_instrument_is_left_out_with_a_note(club: Club) -> None:
     played = select(RegisterInstrument).where(RegisterInstrument.person_id == mother.id)
     assert club.db.scalars(played).all() == []
     assert any("Alphorn in Fis" in note for note in notes)
+    # A list that filters by it tells so instead of showing everybody
+    table = build_table(club.db, only(club.db, RegisterOwnList, account), ListViewer(True, True))
+    assert table.rows == () and "Alphorn in Fis" in table.missing[0]
 
 
 def test_nothing_leads_into_another_club(club: Club) -> None:
@@ -697,6 +761,12 @@ def test_nothing_leads_into_another_club(club: Club) -> None:
         ("register_settings", "retention_left_months", 0),
         ("register_settings", "retention_left_months", 200_000),
         ("register_settings", "retention_deceased_months", 601),
+        ("register_settings", "joining_form", {"link": "javascript:alert(1)"}),
+        ("register_settings", "joining_form", "Text"),
+        ("register_own_lists", "sort", "iban"),
+        ("register_own_lists", "age_from", -5),
+        ("register_own_lists", "incomplete", "alles"),
+        ("register_own_list_columns", "kind", "iban"),
     ],
 )
 def test_a_broken_value_leaves_the_whole_card_index_out(

@@ -51,6 +51,7 @@ from tutti.modules.ausschuss.access import CONFIDENTIAL, READ, WRITE
 from tutti.modules.ausschuss.common import Person
 from tutti.modules.ausschuss.decisions import DecisionValues, create_decision
 from tutti.modules.ausschuss.history import MEETING_KIND
+from tutti.modules.ausschuss.offices import OfficeValues, create_office
 from tutti.modules.ausschuss.seats import SeatValues, create_seat
 from tutti.modules.ausschuss.send import committee_recipients
 from tutti.ratelimit import DEFAULT_LIMITS, Limit, parse_limits
@@ -295,6 +296,41 @@ def test_the_recipients_are_the_current_line_up_with_address_and_read_right(
     assert {entry["membership_id"] for entry in answer["recipients"]} == set(
         ids(committee["anna"], committee["ben"])
     )
+    assert all(entry["in_committee"] for entry in answer["recipients"])
+
+
+def test_auditors_are_offered_but_not_preselected(
+    client: TestClient,
+    settings: Settings,
+    mail_on: Settings,
+    db_session: Session,
+    group: Group,
+    meeting: CommitteeMeeting,
+    committee: dict[str, Membership],
+    maintainer: dict[str, str],
+) -> None:
+    """Somebody outside the committee can be added by hand (#1452)."""
+    offices = {
+        name: create_office(db_session, group, OfficeValues(name, in_committee=belongs)).id
+        for name, belongs in (("Kassier", True), ("Kassenprüfer", False))
+    }
+    for name, office in (("anna", "Kassier"), ("ben", "Kassenprüfer")):
+        seat = db_session.scalars(
+            select(CommitteeSeat).where(CommitteeSeat.membership_id == committee[name].id)
+        ).one()
+        seat.office_id = offices[office]
+    db_session.commit()
+    anna, ben = ids(committee["anna"], committee["ben"])
+
+    answer = client.get(f"{API}/meetings/{meeting.id}/recipients", headers=maintainer).json()
+    sign_in(client, settings, db_session, group, READ, WRITE)
+    page = client.get(f"{WEB}/meetings/{meeting.id}").text
+
+    chosen = {entry["membership_id"]: entry["in_committee"] for entry in answer["recipients"]}
+    assert chosen == {anna: True, ben: False}
+    assert re.search(rf'value="{anna}" checked>', page)
+    assert re.search(rf'value="{ben}">', page)
+    assert "ist nicht vorausgewählt" in page
 
 
 # --- What is sent -----------------------------------------------------------------------------

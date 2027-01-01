@@ -420,3 +420,15 @@ msgstr "Deceased"
 
 msgid "Nur ein Status hat eine Bedeutung."
 msgstr "Only a status has a meaning."
+
+msgid "Zeit in einem anderen Verein"
+msgstr "Time in another club"
+
+msgid "Für frühere Jahre in einem anderen Verein desselben Verbands. Sie zählen für Ehrungen, außer bei denen mit „Nur Zeit im eigenen Verein“."
+msgstr "For earlier years in another club of the same association. They count for honours, except for those with \"Only time in the own club\"."
+
+msgid "Nur ein Status kann für die Zeit in einem anderen Verein stehen."
+msgstr "Only a status can stand for the time in another club."
+
+msgid "Mitgliedsnummer %(number)s"
+msgstr "Member number %(number)s"

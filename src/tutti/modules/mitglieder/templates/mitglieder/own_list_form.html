@@ -1,0 +1,222 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a list the club makes itself (#1439, _form_page in own_list_routes.py). Receives ``own`` (none for a new
+   list), ``form`` (what stands in the fields), ``lines`` (the columns, an empty one last), ``errors`` of a refused form,
+   ``missing`` (what the stored list names and does not find), ``keep`` (value of a filter whose value is gone),
+   ``field_column`` (start of the value of a column with a custom field), ``column_labels``, ``custom_fields``,
+   ``options`` (values by filter), ``filters``, ``incomplete_labels``, ``months``, ``sorts``, ``groupings``, ``limits``,
+   ``action`` and ``back``. The lines are moved by static/js/register-own-list.js, the value of the custom field follows
+   its select in static/js/register-filter.js. #}
+{% extends "group_base.html" %}
+{% set page_title = own.name if own else _("Neue Liste") %}
+{% from "_back.html" import back_link %}
+{% from "_field_error.html" import field_attrs, field_error, refusals %}
+{% block scripts %}<script src="{{ url_for('static', path='js/register-filter.js') }}" defer></script><script src="{{ url_for('static', path='js/register-own-list.js') }}" defer></script>{% endblock %}
+{% macro choose(key) %}
+{% set name = key ~ "_id" %}
+{% set chosen = form[name] %}
+<div class="col-12 col-sm-6 col-lg-3">
+  <label class="form-label" for="own-{{ key }}">{{ filters[key] }}</label>
+  <select {{ field_attrs(errors, name, "form-select") }} id="own-{{ key }}" name="{{ name }}">
+    <option value="">{{ _("Alle") }}</option>
+    {% if own and own[key ~ "_name"] and not own[name] %}<option value="{{ keep }}"{% if chosen == keep %} selected{% endif %}>{{ _("%(name)s (gibt es nicht mehr)", name=own[key ~ "_name"]) }}</option>{% endif %}
+    {% for option in options[key] %}<option value="{{ option.id }}"{% if option.id|string == chosen %} selected{% endif %}>{{ option.name }}</option>{% endfor %}
+  </select>
+  {{ field_error(errors, name) }}
+</div>
+{% endmacro %}
+{% macro column_line(line, place) %}
+{% set kind = "columns." ~ place ~ ".kind" %}
+{% set choice = "columns." ~ place ~ ".field_id" %}
+{% if not (errors and errors.get(choice)) %}{% set choice = kind %}{% endif %}
+{% set heading = "columns." ~ place ~ ".label" %}
+<li class="nw-own-column" data-own-column>
+  <div class="nw-own-column-fields">
+    <label class="form-label mb-0">{{ _("Spalte") }}
+      <select {{ field_attrs(errors, choice, "form-select") }} name="column" data-own-choice>
+        <option value="">{{ _("Bitte wählen") }}</option>
+        {% for key, label in column_labels.items() if key != "blank" %}<option value="{{ key }}"{% if line.choice == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        {% if custom_fields %}
+        <optgroup label="{{ _('Eigene Felder') }}">
+          {% for each in custom_fields %}{% set value = field_column ~ each.id %}<option value="{{ value }}"{% if line.choice == value %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+        </optgroup>
+        {% endif %}
+        <option value="blank"{% if line.choice == "blank" %} selected{% endif %}>{{ _("Leere Spalte zum Ausfüllen") }}</option>
+      </select>
+    </label>
+    {{ field_error(errors, choice) }}
+    <label class="form-label mb-0" data-own-label>{{ _("Überschrift der leeren Spalte") }}
+      <input {{ field_attrs(errors, heading) }} name="column_label" maxlength="{{ limits.label }}" value="{{ line.label }}" placeholder="{{ _('z. B. Unterschrift') }}" autocomplete="off">
+    </label>
+    {{ field_error(errors, heading) }}
+  </div>
+  <div class="nw-own-column-buttons">
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-own-up aria-label="{{ _('Nach oben') }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-own-down aria-label="{{ _('Nach unten') }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-danger nw-icon-btn" data-own-remove aria-label="{{ _('Spalte entfernen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+  </div>
+</li>
+{% endmacro %}
+{% block content %}
+{{ back_link(back, _("Zur Liste") if own else _("Alle Listen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Liste bearbeiten") if own else _("Neue Liste") }}</h1>
+    <p>{{ _("Gespeichert werden nur Spalten und Filter. Beim Öffnen zeigt die Liste immer den aktuellen Stand der Kartei.") }}</p>
+  </div>
+</div>
+{{ refusals(errors) }}
+{% if missing %}
+<div class="alert alert-warning" role="status">
+  {% for text in missing %}<p class="mb-1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ text }}</p>{% endfor %}
+</div>
+{% endif %}
+<form class="nw-form" method="post" action="{{ action }}" data-nw-no-retry>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Liste") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="own-name">{{ _("Name") }}</label>
+        <input {{ field_attrs(errors, "name") }} id="own-name" name="name" maxlength="{{ limits.name }}" value="{{ form.name }}" autocomplete="off" placeholder="{{ _('z. B. Teilnehmer Jugendfreizeit') }}" required>
+        {{ field_error(errors, "name") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="own-description">{{ _("Beschreibung") }}</label>
+        <input {{ field_attrs(errors, "description") }} id="own-description" name="description" maxlength="{{ limits.description }}" value="{{ form.description }}" autocomplete="off">
+        {{ field_error(errors, "description") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Spalten") }}</legend>
+    <p class="form-text">{{ _("Von links nach rechts, höchstens %(max)s. Kontakte erscheinen nur, wenn sie an den Verein oder den Verband weitergegeben werden dürfen, Geburtsdatum und Alter nur mit Einwilligung.", max=limits.columns) }}</p>
+    <ol class="nw-own-columns" data-own-columns>
+      {% for line in lines %}{{ column_line(line, loop.index0) }}{% endfor %}
+    </ol>
+    <template data-own-template>{{ column_line({"choice": "", "label": ""}, "new") }}</template>
+    <button type="button" class="btn btn-outline-secondary" data-own-add><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Spalte hinzufügen") }}</button>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Wer auf die Liste kommt") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="own-query">{{ _("Suche nach Name, Nummer, Ort oder Telefon") }}</label>
+        <input {{ field_attrs(errors, "query") }} type="search" id="own-query" name="query" maxlength="{{ limits.query }}" value="{{ form.query }}" autocomplete="off">
+        {{ field_error(errors, "query") }}
+      </div>
+      {{ choose("status") }}{{ choose("area") }}{{ choose("function") }}{{ choose("instrument") }}
+      {% set gone = own and own.field_name and not own.field_id %}
+      {% if custom_fields or gone %}
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-field">{{ _("Eigenes Feld") }}</label>
+        <select {{ field_attrs(errors, "field_id", "form-select") }} id="own-field" name="field_id" data-field-filter>
+          <option value="">{{ _("Kein Filter") }}</option>
+          {% if gone %}<option value="{{ keep }}"{% if form.field_id == keep %} selected{% endif %}>{{ _("%(name)s (gibt es nicht mehr)", name=own.field_name) }}</option>{% endif %}
+          {% for each in custom_fields %}<option value="{{ each.id }}"{% if each.id|string == form.field_id %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "field_id") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-field-value">{{ _("Wert") }}</label>
+        <input class="form-control" id="own-field-value" data-field-value="" disabled{% if form.field_id %} hidden{% endif %}>
+        {% if gone %}<input class="form-control" data-field-value="{{ keep }}" value="{{ own.field_value }}" aria-label="{{ _('Wert') }}" readonly{% if form.field_id != keep %} hidden disabled{% endif %}>{% endif %}
+        {% for each in custom_fields %}
+        {% set mine = each.id|string == form.field_id %}
+        {% set off = "" if mine else " hidden disabled" %}
+        {% if each.kind.value == "bool" %}
+        <select {{ field_attrs(errors, "field_value", "form-select") }} name="field_value" data-field-value="{{ each.id }}" aria-label="{{ _('Wert') }}"{{ off }}>
+          <option value="1"{% if mine and form.field_value == "1" %} selected{% endif %}>{{ _("ja") }}</option>
+          <option value="0"{% if mine and form.field_value == "0" %} selected{% endif %}>{{ _("nein") }}</option>
+        </select>
+        {% elif each.kind.value == "choice" %}
+        <select {{ field_attrs(errors, "field_value", "form-select") }} name="field_value" data-field-value="{{ each.id }}" aria-label="{{ _('Wert') }}"{{ off }}>
+          {% if mine and form.field_value and form.field_value not in each.choices %}<option value="{{ form.field_value }}" selected>{{ _("%(name)s (gibt es nicht mehr)", name=form.field_value) }}</option>{% endif %}
+          {% for option in each.choices %}<option value="{{ option }}"{% if mine and form.field_value == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+        </select>
+        {% else %}
+        <input {{ field_attrs(errors, "field_value") }} name="field_value" data-field-value="{{ each.id }}" type="{{ 'date' if each.kind.value == 'date' else 'text' }}"{% if each.kind.value == "number" %} inputmode="decimal"{% endif %} maxlength="500" value="{{ form.field_value if mine else '' }}" aria-label="{{ _('Wert') }}"{{ off }}>
+        {% endif %}
+        {% endfor %}
+        {{ field_error(errors, "field_value") }}
+      </div>
+      {% endif %}
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="own-age-from">{{ _("Alter von") }}</label>
+        <input {{ field_attrs(errors, "age_from", help="own-age-help") }} type="number" id="own-age-from" name="age_from" min="0" max="{{ limits.age }}" value="{{ form.age_from }}">
+        {{ field_error(errors, "age_from") }}
+      </div>
+      <div class="col-6 col-lg-3">
+        <label class="form-label" for="own-age-to">{{ _("Alter bis") }}</label>
+        <input {{ field_attrs(errors, "age_to", help="own-age-help") }} type="number" id="own-age-to" name="age_to" min="0" max="{{ limits.age }}" value="{{ form.age_to }}">
+        {{ field_error(errors, "age_to") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-birth-month">{{ _("Geburtstag im Monat") }}</label>
+        <select {{ field_attrs(errors, "birth_month", "form-select", help="own-age-help") }} id="own-birth-month" name="birth_month">
+          <option value="">{{ _("Alle") }}</option>
+          {% for month in months %}<option value="{{ loop.index }}"{% if loop.index|string == form.birth_month %} selected{% endif %}>{{ month }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "birth_month") }}
+      </div>
+      <div class="col-12 mt-1">
+        <p class="form-text mb-0" id="own-age-help">{{ _("Das Alter wählt aus allen aus, der Monat nur aus Personen mit der Einwilligung „Geburtstag in Listen“.") }}</p>
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-incomplete">{{ _("Unvollständig") }}</label>
+        <select {{ field_attrs(errors, "incomplete", "form-select") }} id="own-incomplete" name="incomplete">
+          <option value="">{{ _("Kein Filter") }}</option>
+          {% for key, label in incomplete_labels.items() %}<option value="{{ key }}"{% if key == form.incomplete %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "incomplete") }}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="unguarded" id="own-unguarded" value="1"{% if form.unguarded %} checked{% endif %}>
+          <label class="form-check-label" for="own-unguarded">{{ _("Nur Minderjährige ohne Erziehungsberechtigte") }}</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="former" id="own-former" value="1"{% if form.former %} checked{% endif %}>
+          <label class="form-check-label" for="own-former">{{ _("Auch Ausgetretene und Verstorbene zeigen") }}</label>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Reihenfolge und Papier") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-sort">{{ _("Sortierung") }}</label>
+        <select {{ field_attrs(errors, "sort", "form-select") }} id="own-sort" name="sort">
+          {% for key, label in sorts.items() %}
+          <option value="{{ key }}"{% if form.sort == key %} selected{% endif %}>{{ label }}</option>
+          <option value="-{{ key }}"{% if form.sort == "-" ~ key %} selected{% endif %}>{{ label }} ↓</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "sort") }}
+      </div>
+      <div class="col-12 col-sm-6">
+        <label class="form-label" for="own-group-by">{{ _("Gruppieren nach") }}</label>
+        <select {{ field_attrs(errors, "group_by", "form-select", help="own-group-help") }} id="own-group-by" name="group_by">
+          <option value="">{{ _("Keine Gruppen") }}</option>
+          {% for key, label in groupings.items() %}<option value="{{ key }}"{% if form.group_by == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, "group_by") }}
+        <p class="form-text mb-0" id="own-group-help">{{ _("Wer zum Beispiel in zwei Bereichen ist, steht in beiden Gruppen.") }}</p>
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="landscape" id="own-landscape" value="1"{% if form.landscape %} checked{% endif %}>
+          <label class="form-check-label" for="own-landscape">{{ _("PDF im Querformat") }}</label>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

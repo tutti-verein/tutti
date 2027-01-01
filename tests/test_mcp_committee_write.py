@@ -47,6 +47,8 @@ from tutti.models import (
     CommitteeDecision,
     CommitteeItem,
     CommitteeMeeting,
+    CommitteeOffice,
+    CommitteeSeat,
     CommitteeTask,
     CommitteeTaskAssignee,
     Group,
@@ -918,3 +920,25 @@ def test_the_rights_an_assistant_sees_leave_out_the_confidential_one(
 
     user = db_session.scalar(select(User).where(User.display_name.like("Mitglied%")))
     assert load_group_context(data.group.slug, user, db_session).can("ausschuss.vertraulich")
+
+
+def test_plan_meeting_does_not_expect_auditors(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The tool lists nobody who only holds an office outside the committee (#1448)."""
+    group, _earlier = planning(db_session)
+    auditor = CommitteeOffice(group_id=group.id, name="Kassenprüfer", in_committee=False)
+    treasurer = CommitteeOffice(group_id=group.id, name="Kassier")
+    db_session.add_all([auditor, treasurer])
+    db_session.flush()
+    db_session.add_all(
+        [
+            CommitteeSeat(group_id=group.id, name="Prüfer", office_id=auditor.id),
+            CommitteeSeat(group_id=group.id, name="Kassierin", office_id=treasurer.id),
+        ]
+    )
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        written = run(test_client, idp, "plan_meeting", {"day": next_day(), "dry_run": False})
+    assert written["written"] is True
+    assert [entry["name"] for entry in written["meeting"]["attendance"]] == ["Kassierin"]

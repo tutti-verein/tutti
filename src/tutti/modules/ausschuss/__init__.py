@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tutti.background import BackgroundWorker
 from tutti.config import Settings
-from tutti.i18n import _l
-from tutti.modules import ModuleSpec, NavEntry, OverviewArea, OverviewTile
+from tutti.i18n import N_, _l
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.ausschuss.access import (
     CONFIDENTIAL,
     OWN,
@@ -29,6 +29,7 @@ from tutti.modules.ausschuss.access import (
     TEMPLATES,
     WRITE,
 )
+from tutti.modules.ausschuss.address_use import ADDRESS_BOOK
 from tutti.modules.ausschuss.calendar import CALENDAR_KINDS, calendar_entries
 from tutti.modules.ausschuss.disclosure import disclosure
 from tutti.modules.ausschuss.erasure import ERASURE
@@ -40,7 +41,8 @@ from tutti.modules.ausschuss.personal import (
     PERSONAL_TASKS,
     personal_tiles,
 )
-from tutti.modules.ausschuss.project_links import PROJECT_DISCUSSIONS
+from tutti.modules.ausschuss.project_links import PROJECT_DISCUSSIONS, PROJECT_LETTERS
+from tutti.modules.ausschuss.recorded import RECORDED, RECORDED_KINDS
 from tutti.modules.ausschuss.stats import STAT_FIGURES, overview_figures, stat_snapshot
 from tutti.modules.ausschuss.table_export import TABLE_SCHEMAS, committee_tables
 from tutti.modules.ausschuss.topic_target import TOPIC_TARGET
@@ -62,6 +64,8 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.ausschuss.document_routes import router as document_router
     from tutti.modules.ausschuss.election_routes import router as election_router
     from tutti.modules.ausschuss.import_routes import router as import_router
+    from tutti.modules.ausschuss.letter_routes import router as letter_router
+    from tutti.modules.ausschuss.letter_setup_routes import router as letter_setup_router
     from tutti.modules.ausschuss.meeting_routes import router as meeting_router
     from tutti.modules.ausschuss.minutes_routes import router as minutes_router
     from tutti.modules.ausschuss.office_routes import router as office_router
@@ -94,6 +98,8 @@ def _load_routers() -> list[APIRouter]:
         office_router,
         election_router,
         appointment_router,
+        letter_router,
+        letter_setup_router,
         task_router,
         decision_router,
         project_link_router,
@@ -163,6 +169,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.ausschuss.decisions_api import router as decisions_router
     from tutti.modules.ausschuss.documents_api import router as documents_router
     from tutti.modules.ausschuss.import_api import router as import_api_router
+    from tutti.modules.ausschuss.letters_api import router as letters_router
     from tutti.modules.ausschuss.meetings_api import router as meetings_router
     from tutti.modules.ausschuss.minutes_api import router as minutes_router
     from tutti.modules.ausschuss.offices_api import router as offices_router
@@ -186,6 +193,7 @@ def _load_api_routers() -> list[APIRouter]:
         assembly_invitation_router,
         minutes_router,
         appointments_router,
+        letters_router,
         tasks_router,
         decisions_router,
         project_links_router,
@@ -251,13 +259,18 @@ MODULE = ModuleSpec(
     calendar_entries=calendar_entries,
     # The organisation shows "Besprochen im Ausschuss" at a project (#772)
     project_discussions=PROJECT_DISCUSSIONS,
+    # Its letters stand with the documents of the project (#1433)
+    project_letters=PROJECT_LETTERS,
     # The card index notes the honours of a year as a topic (#717)
     topic_target=TOPIC_TARGET,
     workers=_workers,
     housekeeping=_housekeeping,
     # No module role of its own: the standard role "Ausschuss" of the core (key ``committee``,
     # #658) already holds every module right, releasing and confidential items included, and a
-    # second role of the same name is refused (``uq_roles_group_id_name``)
+    # second role of the same name is refused (``uq_roles_group_id_name``). The treasurer always
+    # belongs to the committee and may do there what every other member of it may (decision of
+    # 30.12.2026, #1435)
+    roles=(ModuleRole("kassier", N_("Kassier")),),
     permissions=(
         Permission(
             READ, _l("Sitzungen, Tagesordnungen, Protokolle, Beschlüsse und Aufgaben ansehen")
@@ -305,6 +318,7 @@ MODULE = ModuleSpec(
         NavEntry("ausschuss-topics", _l("Themen"), "bookmarks", "/committee/topics"),
         NavEntry("ausschuss-tasks", _l("Aufgaben"), "list-check", "/committee/tasks"),
         NavEntry("ausschuss-decisions", _l("Beschlüsse"), "journal-check", "/committee/decisions"),
+        NavEntry("ausschuss-letters", _l("Schreiben"), "envelope-paper", "/committee/letters"),
         # Elections due and the chronicle of the offices are one area (#753); the chronicle opens
         # from the page of the elections
         NavEntry(
@@ -353,6 +367,13 @@ MODULE = ModuleSpec(
             _l("Sitzungsvorlagen"),
             "files",
             "/committee/templates",
+            permission=TEMPLATES,
+        ),
+        NavEntry(
+            "ausschuss-letter-templates",
+            _l("Briefvorlagen"),
+            "envelope-paper",
+            "/committee/letter-templates",
             permission=TEMPLATES,
         ),
         NavEntry(
@@ -444,6 +465,14 @@ MODULE = ModuleSpec(
             key="ausschuss-decisions",
         ),
         OverviewTile(
+            _l("Schreiben"),
+            "/committee/letters",
+            icon="envelope-paper",
+            description=_l("Einladungen und Briefe im Design des Vereins."),
+            area="ausschuss",
+            key="ausschuss-letters",
+        ),
+        OverviewTile(
             _l("Wahlen"),
             "/committee/elections",
             icon="person-check",
@@ -471,7 +500,8 @@ MODULE = ModuleSpec(
         ),
     ),
     template_dir=Path(__file__).parent / "templates",
-    history_kinds=HISTORY_KINDS,
+    history_kinds=(*HISTORY_KINDS, *RECORDED_KINDS),
+    recorded=RECORDED,
     account_transfer=ACCOUNT_TRANSFER,
     # Everything the committee stores as tables for the readable export (#728)
     table_export=committee_tables,
@@ -481,6 +511,8 @@ MODULE = ModuleSpec(
     export_rights=(CONFIDENTIAL,),
     export_restrict=restrict_committee,
     table_schemas=TABLE_SCHEMAS,
+    # Letters take their recipients from the shared address book (#1435)
+    address_book=ADDRESS_BOOK,
     # What the module adds to the information about a person's data (#1067)
     disclosure=disclosure,
     # Their data go when the card index erases the person (#1152)
